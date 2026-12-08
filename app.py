@@ -30,6 +30,10 @@ def load_prices(ticker: str) -> pd.Series:
     return prices
 
 
+def fmt_pct(v) -> str:
+    return f"{v:.1f}%" if pd.notna(v) else "—"
+
+
 def build_html_table(cols, cell_text) -> str:
     """Same table as the PNG, as HTML with the same blue header and green/red cells.
 
@@ -40,6 +44,8 @@ def build_html_table(cols, cell_text) -> str:
     base = ("border-right:1px solid #9a9a9a;border-bottom:1px solid #9a9a9a;"
             "padding:6px 8px;text-align:center;color:#111;")
     pin_left = {0: "left:0;", 1: "left:44px;", 2: "left:140px;"}
+
+    max_dd_col = len(cols) - 1  # Max DD is always the last column
 
     def cell(tag, text, r_idx, c_idx):
         style = base
@@ -52,9 +58,9 @@ def build_html_table(cols, cell_text) -> str:
         if r_idx > 0 and c_idx >= 3 and text not in ("—", ""):
             try:
                 val = float(text.replace("%", ""))
-                if c_idx < 7:
+                if c_idx < max_dd_col:
                     style += "background:#c6efce;" if val > 0 else ("background:#ffc7ce;" if val < 0 else "")
-                elif val < -10:
+                elif c_idx == max_dd_col and val < -10:
                     style += "background:#ffc7ce;"
             except ValueError:
                 pass
@@ -127,8 +133,8 @@ if st.button("Generate Table", type="primary"):
                 st.warning("No crosses found.")
                 st.stop()
 
-            horizons = [63, 126, 252, 504]
-            labels = ["3-Month", "6-Month", "1-Year", "2-Year"]
+            horizons = [63, 126, 252, 504, 756, 1260]
+            labels = ["3-Month", "6-Month", "1-Year", "2-Year", "3-Year", "5-Year"]
 
             rows = []
             for _, row in events.iterrows():
@@ -152,24 +158,18 @@ if st.button("Generate Table", type="primary"):
             result = pd.DataFrame(rows)
             result.insert(0, "Rank", range(1, len(result)+1))
 
-            fig, ax = plt.subplots(figsize=(14, max(6, len(result)*0.4 + 1.5)))
+            cols = ["Rank", "Date", "Type"] + labels + ["Max DD"]
+            fig, ax = plt.subplots(figsize=(1.75 * len(cols), max(6, len(result)*0.4 + 1.5)))
             ax.axis("off")
             title = f"50/200 SMA {cross_type.title()} Crosses on {ticker} — Forward Price Returns"
             ax.set_title(title, fontsize=14, fontweight="bold", pad=12)
 
-            cols = ["Rank", "Date", "Type"] + labels + ["Max DD"]
             cell_text = []
             for _, r in result.iterrows():
-                cell_text.append([
-                    int(r["Rank"]),
-                    r["Date"].strftime("%m/%d/%Y"),
-                    r["Type"],
-                    f"{r['3-Month']:.1f}%" if pd.notna(r["3-Month"]) else "—",
-                    f"{r['6-Month']:.1f}%" if pd.notna(r["6-Month"]) else "—",
-                    f"{r['1-Year']:.1f}%" if pd.notna(r["1-Year"]) else "—",
-                    f"{r['2-Year']:.1f}%" if pd.notna(r["2-Year"]) else "—",
-                    f"{r['Max DD']:.1f}%" if pd.notna(r["Max DD"]) else "—"
-                ])
+                cell_text.append(
+                    [int(r["Rank"]), r["Date"].strftime("%m/%d/%Y"), r["Type"]]
+                    + [fmt_pct(r[l]) for l in labels + ["Max DD"]]
+                )
 
             avg = result[labels + ["Max DD"]].mean()
             cell_text.append(["Avg", "", ""] + [f"{avg[l]:.1f}%" if pd.notna(avg[l]) else "—" for l in labels + ["Max DD"]])
@@ -184,20 +184,21 @@ if st.button("Generate Table", type="primary"):
                 table[(0, i)].set_text_props(color="white", weight="bold")
 
             green, red = "#c6efce", "#ffc7ce"
+            max_dd_col = len(cols) - 1  # Max DD is always the last column
             for r_idx in range(1, len(cell_text)+1):
-                for c_idx in range(3, 8):
+                for c_idx in range(3, len(cols)):
                     cell = table[(r_idx, c_idx)]
                     txt = cell.get_text().get_text()
                     if txt not in ("—", ""):
                         try:
                             val = float(txt.replace("%", ""))
-                            if c_idx < 7 and val > 0:
+                            if c_idx < max_dd_col and val > 0:
                                 cell.set_facecolor(green)
-                            elif c_idx < 7 and val < 0:
+                            elif c_idx < max_dd_col and val < 0:
                                 cell.set_facecolor(red)
-                            elif c_idx == 7 and val < -10:
+                            elif c_idx == max_dd_col and val < -10:
                                 cell.set_facecolor(red)
-                        except:
+                        except ValueError:
                             pass
 
             footer = f"Data via yfinance | Price returns (trading days, no dividends) | Generated {datetime.now(ZoneInfo('America/New_York')).strftime('%m/%d/%Y')}"
