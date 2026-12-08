@@ -1,3 +1,13 @@
+---
+title: 50/200 SMA Cross Study
+emoji: 📈
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+app_port: 8501
+pinned: false
+---
+
 # 50/200 SMA Cross Study
 
 A small personal research tool (Streamlit). Pick a ticker, a cross type
@@ -18,13 +28,3 @@ Personal research only. Not investment advice.
 pip install -r requirements.txt
 streamlit run app.py
 ```
-
-## Deploy on Streamlit Community Cloud
-
-1. Put these files in a public GitHub repo.
-2. At https://share.streamlit.io, choose **Create app**, pick the repo, branch `main`, main file `app.py`.
-3. Under **Advanced settings**, choose **Python 3.12** (numpy 2.5.x needs Python 3.12 or newer).
-4. Click **Deploy**.
-
-Free Community Cloud apps go to sleep after a while without visitors. Opening the
-link again shows a wake-up screen; tap the button to wake it (it takes a little while).

@@ -1,0 +1,7 @@
+.venv/
+venv/
+.git/
+__pycache__/
+*.pyc
+deploy_hf.py
+test_live.py
