@@ -1,13 +1,3 @@
----
-title: 50/200 SMA Cross Study
-emoji: 📈
-colorFrom: blue
-colorTo: indigo
-sdk: docker
-app_port: 8501
-pinned: false
----
-
 # 50/200 SMA Cross Study
 
 A small personal research tool (Streamlit). Pick a ticker, a cross type
