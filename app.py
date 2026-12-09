@@ -55,6 +55,7 @@ SIGNALS = {
                   "fast_name": "12-day EMA", "slow_name": "26-day EMA", "bull": "Bull cross", "bear": "Bear cross"},
 }
 SIGNAL_OPTIONS = list(SIGNALS)
+LEGEND_NAMES = {"50-day SMA (≈10-week)": "50-day SMA", "150-day SMA (≈30-week)": "150-day SMA"}
 DISCLAIMER = "Research only, not investment advice."
 
 HAS_LOGO = os.path.isfile(LOGO_PATH)
@@ -392,22 +393,29 @@ def build_chart(prices: pd.Series, res: pd.DataFrame, signal: str, ticker: str, 
     cfg = SIGNALS[signal]
     fast, slow = signal_lines(prices, signal)
     fig = go.Figure()
-    fig.add_trace(go.Scatter(x=prices.index, y=prices.values, name=f"{ticker} close", mode="lines",
-                             line=dict(color=NAVY, width=1.6), hovertemplate="%{x|%m/%d/%Y}<br>$%{y:,.2f}<extra></extra>"))
+    # Draw order: long MA (thickest) -> short MA -> price -> markers on top.
+    slow_name = LEGEND_NAMES.get(cfg["slow_name"], cfg["slow_name"])
+    fig.add_trace(go.Scatter(x=slow.index, y=slow.values, name=slow_name, mode="lines", legendrank=300,
+                             line=dict(color="#F59E0B", width=3.2),
+                             hovertemplate="$%{y:,.2f}<extra>" + slow_name + "</extra>"))
     if fast is not None:
-        fig.add_trace(go.Scatter(x=fast.index, y=fast.values, name=cfg["fast_name"], mode="lines",
-                                 line=dict(color="#3b8fd6", width=1.4), hovertemplate="$%{y:,.2f}<extra>" + cfg["fast_name"] + "</extra>"))
-    fig.add_trace(go.Scatter(x=slow.index, y=slow.values, name=cfg["slow_name"], mode="lines",
-                             line=dict(color="#8a9bb0", width=1.6, dash="dot"), hovertemplate="$%{y:,.2f}<extra>" + cfg["slow_name"] + "</extra>"))
-    for label, sym, color, shift in ((cfg["bull"], "triangle-up", "#1f9d55", 0.90),
-                                     (cfg["bear"], "triangle-down", "#d23b3b", 1.11)):
+        fast_name = LEGEND_NAMES.get(cfg["fast_name"], cfg["fast_name"])
+        fig.add_trace(go.Scatter(x=fast.index, y=fast.values, name=fast_name, mode="lines", legendrank=200,
+                                 line=dict(color="#2563EB", width=2.2),
+                                 hovertemplate="$%{y:,.2f}<extra>" + fast_name + "</extra>"))
+    fig.add_trace(go.Scatter(x=prices.index, y=prices.values, name="Price", mode="lines", opacity=0.8, legendrank=100,
+                             line=dict(color="#334155", width=1.2),
+                             hovertemplate="%{x|%m/%d/%Y}<br>$%{y:,.2f}<extra>Price</extra>"))
+    for label, sym, color in ((cfg["bull"], "triangle-up", "#16A34A"),
+                              (cfg["bear"], "triangle-down", "#DC2626")):
         ev = res[res["Type"] == label]
         if ev.empty:
             continue
         px = prices.reindex(ev["Date"]).astype(float)
         fig.add_trace(go.Scatter(
-            x=ev["Date"], y=px.values * shift, mode="markers", name=f"{label} ({len(ev)})",
-            marker=dict(symbol=sym, size=11, color=color, line=dict(color="white", width=1)),
+            x=ev["Date"], y=px.values, mode="markers", name=f"{label} ({len(ev)})",
+            legendrank=400 if label == cfg["bull"] else 500,
+            marker=dict(symbol=sym, size=14, color=color, line=dict(color="white", width=1.6)),
             customdata=np.stack([px.values, ev["90d"].values, ev["1Y"].values], axis=-1),
             hovertemplate=(f"<b>{label}</b> %{{x|%m/%d/%Y}}<br>Close $%{{customdata[0]:,.2f}}"
                            "<br>90d: %{customdata[1]:+,.1f}%<br>1Y: %{customdata[2]:+,.1f}%<extra></extra>")))
