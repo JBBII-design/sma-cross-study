@@ -1,9 +1,11 @@
-"""SMA Cross Study - 50/200 SMA golden/death crosses with forward price returns.
+"""Prob Edge - moving-average signal study with forward price returns (formerly SMA Cross Study).
 
 Research only. No trading. Data: Yahoo Finance via yfinance.
 """
+import base64
 import html
 import io
+import os
 import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -17,6 +19,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 import yfinance as yf
+import plotly.graph_objects as go
 
 # ---------------------------------------------------------------- constants
 HORIZONS = [("30d", 21), ("90d", 63), ("180d", 126), ("1Y", 252),
@@ -33,10 +36,36 @@ ALT_BG, WHITE, GRID, INK, MUTED = "#f3f6fa", "#ffffff", "#d5dde6", "#1b2733", "#
 AVG_BG = "#e4ecf5"
 SOURCE = "Source: Yahoo Finance via yfinance"
 EVENT_OPTIONS = ["All", "5", "10", "15", "20", "25", "30", "40", "50"]
+APP_NAME = "Prob Edge"
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+LOGO_PATH = os.path.join(APP_DIR, "assets", "logo.png")   # drop Joseph's logo here later
+
+# Signals: kind "cross" = fast MA crosses slow MA; "price" = price crosses the slow MA.
+SIGNALS = {
+    "50/200 SMA": {"kind": "cross", "fast": ("sma", 50), "slow": ("sma", 200),
+                   "fast_name": "50-day SMA", "slow_name": "200-day SMA", "bull": "Golden", "bear": "Death"},
+    "20/50 SMA": {"kind": "cross", "fast": ("sma", 20), "slow": ("sma", 50),
+                  "fast_name": "20-day SMA", "slow_name": "50-day SMA", "bull": "Golden", "bear": "Death"},
+    "50/150-day SMA (≈10/30-week)": {"kind": "cross", "fast": ("sma", 50), "slow": ("sma", 150),
+                  "fast_name": "50-day SMA (≈10-week)", "slow_name": "150-day SMA (≈30-week)",
+                  "bull": "Golden", "bear": "Death"},
+    "Price crossing 200-day SMA": {"kind": "price", "fast": None, "slow": ("sma", 200),
+                  "fast_name": None, "slow_name": "200-day SMA", "bull": "Cross Up", "bear": "Cross Down"},
+    "12/26 EMA": {"kind": "cross", "fast": ("ema", 12), "slow": ("ema", 26),
+                  "fast_name": "12-day EMA", "slow_name": "26-day EMA", "bull": "Bull cross", "bear": "Bear cross"},
+}
+SIGNAL_OPTIONS = list(SIGNALS)
 DISCLAIMER = "Research only, not investment advice."
 
-st.set_page_config(page_title="SMA Cross Study", page_icon="📈", layout="centered",
+HAS_LOGO = os.path.isfile(LOGO_PATH)
+st.set_page_config(page_title=APP_NAME, page_icon=LOGO_PATH if HAS_LOGO else "📈", layout="centered",
                    initial_sidebar_state="collapsed")
+
+_logo = ""
+if HAS_LOGO:
+    with open(LOGO_PATH, "rb") as _f:
+        _logo = ('<img alt="Prob Edge logo" src="data:image/png;base64,'
+                 + base64.b64encode(_f.read()).decode() + '" style="height:46px;width:auto;border-radius:8px;">')
 
 st.markdown(f"""
 <style>
@@ -45,7 +74,7 @@ st.markdown(f"""
 .block-container {{max-width:880px;padding-top:1.2rem;padding-bottom:2rem;}}
 html, body, [class*="css"] {{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}}
 .sma-hero {{background:linear-gradient(135deg,{NAVY},{BLUE});color:#fff;border-radius:10px;
-  padding:16px 20px;margin-bottom:14px;}}
+  padding:16px 20px;margin-bottom:14px;display:flex;align-items:center;gap:14px;}}
 .sma-hero h1 {{color:#fff;font-size:1.65rem;margin:0;padding:0;font-weight:800;letter-spacing:-0.3px;}}
 .sma-hero p {{color:#d6e4f5;margin:4px 0 0 0;font-size:0.9rem;}}
 div[data-testid="stForm"] {{border:1px solid {GRID};border-radius:10px;padding:12px 14px;background:{ALT_BG};}}
@@ -53,9 +82,21 @@ div[data-testid="stForm"] {{border:1px solid {GRID};border-radius:10px;padding:1
   background:{BLUE};color:#fff;border:0;border-radius:8px;font-weight:700;width:100%;}}
 .stButton button:hover, .stDownloadButton button:hover, div[data-testid="stFormSubmitButton"] button:hover
   {{background:{NAVY};color:#fff;}}
+.pe-stats {{border:1px solid {GRID};border-radius:10px;background:#fff;margin:0.6rem 0 0.8rem;overflow:hidden;}}
+.pe-stats .hd {{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px;
+  padding:10px 14px;border-bottom:1px solid {GRID};background:{ALT_BG};}}
+.pe-stats .hd b {{color:{NAVY};font-size:15px;font-weight:800;}}
+.pe-stats .hd span {{color:{MUTED};font-size:12px;}}
+.pe-grid {{display:grid;grid-template-columns:repeat(5,1fr);}}
+.pe-tile {{padding:11px 12px;border-right:1px solid {GRID};border-bottom:1px solid {GRID};min-width:0;}}
+.pe-tile .k {{color:{MUTED};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.4px;line-height:1.25;}}
+.pe-tile .v {{color:{NAVY};font-size:24px;font-weight:800;line-height:1.2;margin-top:3px;font-variant-numeric:tabular-nums;}}
+.pe-tile .s {{color:{MUTED};font-size:11.5px;margin-top:2px;}}
+.pe-tile .v.pos {{color:{GREEN_TX};}} .pe-tile .v.neg {{color:{RED_TX};}}
+@media (max-width: 640px) {{ .pe-grid {{grid-template-columns:repeat(2,1fr);}} .pe-tile .v {{font-size:21px;}} }}
 </style>
-<div class="sma-hero"><h1>SMA Cross Study</h1>
-<p>50/200-day moving-average golden &amp; death crosses: what happened next.</p></div>
+<div class="sma-hero">{_logo}<div><h1>Prob Edge</h1>
+<p>Moving-average signal study: what happened next</p></div></div>
 """, unsafe_allow_html=True)
 
 
@@ -74,17 +115,34 @@ def load_prices(ticker: str) -> pd.Series:
     return prices
 
 
-def compute_events(prices: pd.Series, cross_type: str, top_n) -> pd.DataFrame:
-    """Most recent golden/death crosses of the 50/200 SMA with forward returns and max drawdown.
-    top_n=None shows every cross found."""
-    sma50, sma200 = prices.rolling(50).mean(), prices.rolling(200).mean()
-    golden = (sma50 > sma200) & (sma50.shift(1) <= sma200.shift(1))
-    death = (sma50 < sma200) & (sma50.shift(1) >= sma200.shift(1))
+def moving_average(prices: pd.Series, spec) -> pd.Series:
+    kind, n = spec
+    if kind == "ema":
+        return prices.ewm(span=n, adjust=False, min_periods=n).mean()
+    return prices.rolling(n).mean()
+
+
+def signal_lines(prices: pd.Series, signal: str):
+    """(fast line or None, slow line) for the chosen signal."""
+    cfg = SIGNALS[signal]
+    fast = moving_average(prices, cfg["fast"]) if cfg["fast"] else None
+    return fast, moving_average(prices, cfg["slow"])
+
+
+def compute_events(prices: pd.Series, cross_type: str, top_n, signal: str = "50/200 SMA") -> pd.DataFrame:
+    """Most recent bullish/bearish signals (golden/death style) with forward returns and max drawdown.
+    top_n=None shows every signal found. Signal logic: the fast line (or price) crosses the slow line."""
+    cfg = SIGNALS[signal]
+    fast, slow = signal_lines(prices, signal)
+    upper = prices if cfg["kind"] == "price" else fast
+    valid = upper.notna() & slow.notna() & upper.shift(1).notna() & slow.shift(1).notna()
+    bull = valid & (upper > slow) & (upper.shift(1) <= slow.shift(1))
+    bear = valid & (upper < slow) & (upper.shift(1) >= slow.shift(1))
     dates, types = [], []
     if cross_type in ("golden", "both"):
-        dates += list(golden.index[golden]); types += ["Golden"] * int(golden.sum())
+        dates += list(bull.index[bull]); types += [cfg["bull"]] * int(bull.sum())
     if cross_type in ("death", "both"):
-        dates += list(death.index[death]); types += ["Death"] * int(death.sum())
+        dates += list(bear.index[bear]); types += [cfg["bear"]] * int(bear.sum())
     events = pd.DataFrame({"Date": dates, "Type": types}).sort_values("Date", ascending=False)
     if top_n is not None:
         events = events.head(int(top_n)).reset_index(drop=True)
@@ -172,7 +230,7 @@ def build_model(res: pd.DataFrame, trimmed: bool):
 
 
 def footer_text(data_through: str, run_date: str) -> str:
-    return (f"{SOURCE}  |  Price returns, trading-day horizons (21/63/126/252/756/1260/2520), no dividends  |  "
+    return (f"{APP_NAME}  |  {SOURCE}  |  Price returns, trading-day horizons (21/63/126/252/756/1260/2520), no dividends  |  "
             f"Data through {data_through}, run {run_date}  |  {DISCLAIMER}")
 
 
@@ -227,7 +285,7 @@ def render_png(res: pd.DataFrame, trimmed: bool, title: str, foot: str) -> bytes
     fig.patch.set_facecolor("white")
 
     ax.text(0.2, 0.34, title, fontsize=15, fontweight="bold", color=NAVY, va="center")
-    ax.text(0.2, 0.64, "Forward price returns after each cross  |  green = gain, red = loss",
+    ax.text(0.2, 0.64, "Forward price returns after each signal  |  green = gain, red = loss",
             fontsize=8.5, color=MUTED, va="center")
     xs = np.concatenate([[0], np.cumsum(widths)])
     y = title_h
@@ -254,24 +312,150 @@ def render_png(res: pd.DataFrame, trimmed: bool, title: str, foot: str) -> bytes
         y += rh
     ax.plot([0, W], [y, y], color=NAVY, lw=1.2)
     parts = foot.split("  |  ")
-    ax.text(0.2, y + 0.2, "  |  ".join(parts[:2]), fontsize=7.2, color=MUTED, va="center")
-    ax.text(0.2, y + 0.42, "  |  ".join(parts[2:]), fontsize=7.2, color=MUTED, va="center")
+    ax.text(0.2, y + 0.2, "  |  ".join(parts[:3]), fontsize=7.2, color=MUTED, va="center")
+    ax.text(0.2, y + 0.42, "  |  ".join(parts[3:]), fontsize=7.2, color=MUTED, va="center")
     buf = io.BytesIO()
     fig.savefig(buf, format="png", dpi=260, facecolor="white")
     plt.close(fig)
     return buf.getvalue()
 
 
+# ---------------------------------------------------------------- signal stats
+def _cls(v) -> str:
+    return "" if pd.isna(v) else ("pos" if v > 0 else ("neg" if v < 0 else ""))
+
+
+def stats_html(res: pd.DataFrame, signal: str, ticker: str, last_price_date: pd.Timestamp) -> str:
+    cfg = SIGNALS[signal]
+    n = len(res)
+
+    def win(col):
+        x = res[col].dropna()
+        return (x > 0).mean() * 100 if len(x) else np.nan, len(x)
+
+    def med(col):
+        x = res[col].dropna()
+        return x.median() if len(x) else np.nan
+
+    y1 = res["1Y"].dropna()
+    avg1 = y1.mean() if len(y1) else np.nan
+    ys = y1.sort_values()
+    trim1 = ys.iloc[1:-1].mean() if len(ys) >= 3 else np.nan
+    best = res.loc[y1.idxmax()] if len(y1) else None
+    worst = res.loc[y1.idxmin()] if len(y1) else None
+    dd = res[DD_LABEL].dropna()
+    avg_dd = dd.mean() if len(dd) else np.nan
+    last = res.iloc[0]
+    days_since = (pd.Timestamp(last_price_date).normalize() - pd.Timestamp(last["Date"]).normalize()).days
+
+    def tile(k, v, sub="", cls=""):
+        return (f'<div class="pe-tile"><div class="k">{html.escape(k)}</div>'
+                f'<div class="v {cls}">{html.escape(v)}</div>'
+                + (f'<div class="s">{html.escape(sub)}</div>' if sub else "") + "</div>")
+
+    def bw(row):
+        return "–" if row is None else pct(row["1Y"], signed=True)
+
+    def bw_sub(row):
+        return "no completed 1Y yet" if row is None else f"{row['Date'].strftime('%m/%d/%Y')} · {row['Type']}"
+
+    w90, n90 = win("90d")
+    w1, n1 = win("1Y")
+    m90, m1 = med("90d"), med("1Y")
+    tiles = [
+        tile("Signals", f"{n}", f"{ticker} · {cross_summary(res, cfg)}"),
+        tile("Win rate 90d", "–" if pd.isna(w90) else f"{w90:.0f}%", f"% positive, {n90} completed"),
+        tile("Median 90d", pct(m90, True), "", _cls(m90)),
+        tile("Win rate 1Y", "–" if pd.isna(w1) else f"{w1:.0f}%", f"% positive, {n1} completed"),
+        tile("Median 1Y", pct(m1, True), "", _cls(m1)),
+        tile("Average 1Y", pct(avg1, True), "Trimmed " + pct(trim1, True), _cls(avg1)),
+        tile("Best signal (1Y)", bw(best), bw_sub(best), _cls(best["1Y"]) if best is not None else ""),
+        tile("Worst signal (1Y)", bw(worst), bw_sub(worst), _cls(worst["1Y"]) if worst is not None else ""),
+        tile("Avg max drawdown", pct(avg_dd, True), "within 5Y of signal", _cls(avg_dd)),
+        tile("Last signal", f"{days_since:,} day{'s' if days_since != 1 else ''} ago" if days_since else "Today",
+             f"{last['Date'].strftime('%m/%d/%Y')} · {last['Type']}"),
+    ]
+    # 10 tiles -> 4/3/3 on desktop is uneven; use 5 columns x 2 rows on desktop, 2 on phone via css? keep 4 -> uneven.
+    return (f'<div class="pe-stats"><div class="hd"><b>Signal Stats</b>'
+            f'<span>{html.escape(signal)} · {html.escape(ticker)}</span></div>'
+            f'<div class="pe-grid">{"".join(tiles)}</div></div>')
+
+
+def cross_summary(res: pd.DataFrame, cfg) -> str:
+    b = int((res["Type"] == cfg["bull"]).sum())
+    d = int((res["Type"] == cfg["bear"]).sum())
+    return f"{b} {cfg['bull'].lower()} · {d} {cfg['bear'].lower()}"
+
+
+# ---------------------------------------------------------------- chart
+def build_chart(prices: pd.Series, res: pd.DataFrame, signal: str, ticker: str, log: bool) -> go.Figure:
+    cfg = SIGNALS[signal]
+    fast, slow = signal_lines(prices, signal)
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=prices.index, y=prices.values, name=f"{ticker} close", mode="lines",
+                             line=dict(color=NAVY, width=1.6), hovertemplate="%{x|%m/%d/%Y}<br>$%{y:,.2f}<extra></extra>"))
+    if fast is not None:
+        fig.add_trace(go.Scatter(x=fast.index, y=fast.values, name=cfg["fast_name"], mode="lines",
+                                 line=dict(color="#3b8fd6", width=1.4), hovertemplate="$%{y:,.2f}<extra>" + cfg["fast_name"] + "</extra>"))
+    fig.add_trace(go.Scatter(x=slow.index, y=slow.values, name=cfg["slow_name"], mode="lines",
+                             line=dict(color="#8a9bb0", width=1.6, dash="dot"), hovertemplate="$%{y:,.2f}<extra>" + cfg["slow_name"] + "</extra>"))
+    for label, sym, color, shift in ((cfg["bull"], "triangle-up", "#1f9d55", 0.90),
+                                     (cfg["bear"], "triangle-down", "#d23b3b", 1.11)):
+        ev = res[res["Type"] == label]
+        if ev.empty:
+            continue
+        px = prices.reindex(ev["Date"]).astype(float)
+        fig.add_trace(go.Scatter(
+            x=ev["Date"], y=px.values * shift, mode="markers", name=f"{label} ({len(ev)})",
+            marker=dict(symbol=sym, size=11, color=color, line=dict(color="white", width=1)),
+            customdata=np.stack([px.values, ev["90d"].values, ev["1Y"].values], axis=-1),
+            hovertemplate=(f"<b>{label}</b> %{{x|%m/%d/%Y}}<br>Close $%{{customdata[0]:,.2f}}"
+                           "<br>90d: %{customdata[1]:+,.1f}%<br>1Y: %{customdata[2]:+,.1f}%<extra></extra>")))
+    end = prices.index[-1]
+    buttons = [dict(count=1, label="1Y", step="year", stepmode="backward"),
+               dict(count=5, label="5Y", step="year", stepmode="backward"),
+               dict(count=10, label="10Y", step="year", stepmode="backward"),
+               dict(step="all", label="Max")]
+    axis_font = dict(size=11, color=MUTED)
+    fig.update_layout(
+        template="plotly_white", height=470, margin=dict(l=6, r=6, t=40, b=64),
+        font=dict(family='-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif',
+                  size=12, color=INK),
+        title=dict(text=f"<b>{ticker}</b>  ·  {signal}", x=0.0, xanchor="left", y=0.99, yanchor="top",
+                   font=dict(size=15, color=NAVY), xref="paper", yref="container"),
+        legend=dict(orientation="h", yanchor="top", y=-0.07, x=0, xanchor="left", font=dict(size=10.5),
+                    bgcolor="rgba(0,0,0,0)", itemsizing="constant"),
+        hovermode="closest", dragmode="pan",
+        xaxis=dict(domain=[0, 1], rangeselector=dict(
+                       buttons=buttons, x=1, xanchor="right", y=1.0, yanchor="bottom",
+                       bgcolor="#eef2f7", activecolor="#c9d8ea", bordercolor=GRID, borderwidth=1,
+                       font=dict(size=11, color=NAVY)),
+                   range=[prices.index[0], end], showgrid=False, rangeslider=dict(visible=False), type="date",
+                   tickfont=axis_font),
+        yaxis=dict(type="log" if log else "linear", gridcolor="#e6ebf1", tickprefix="$",
+                   tickformat=",.0f" if prices.max() >= 10 else ",.2f", tickfont=axis_font),
+        paper_bgcolor="white", plot_bgcolor="white",
+    )
+    return fig
+
+
 # ---------------------------------------------------------------- controls
 with st.form("controls", border=True):
-    c1, c2, c3 = st.columns([1, 1, 1.3])
+    c1, c2 = st.columns([1, 2])
     ticker = c1.text_input("Ticker", value="TSLA").upper().strip()
-    cross_type = c2.selectbox("Cross type", ["both", "golden", "death"])
-    events_choice = c3.selectbox("Events (most recent)", EVENT_OPTIONS, index=0)
-    go = st.form_submit_button("Generate table")
-trimmed = st.toggle("Show Trimmed Average (drops highest & lowest per horizon)", value=True)
+    signal = c2.selectbox("Signal", SIGNAL_OPTIONS, index=0)
+    c3, c4 = st.columns([1, 1])
+    cross_type = c3.selectbox("Direction", ["both", "bullish", "bearish"],
+                              format_func=lambda v: {"both": "Both", "bullish": "Bullish (golden / cross up)",
+                                                     "bearish": "Bearish (death / cross down)"}[v])
+    events_choice = c4.selectbox("Signals shown (most recent)", EVENT_OPTIONS, index=0)
+    submitted = st.form_submit_button("Generate study")
+t1, t2 = st.columns(2)
+trimmed = t1.toggle("Show Trimmed Average rows", value=True,
+                    help="Drops the highest and lowest value in each horizon before averaging.")
+log_scale = t2.toggle("Log-scale price chart", value=False)
 
-if go:
+if submitted:
     st.session_state.pop("result", None)
     if not re.fullmatch(r"[A-Z0-9.\-^=]{1,15}", ticker or ""):
         st.error("That doesn't look like a ticker. Try something like TSLA.")
@@ -288,25 +472,34 @@ if go:
                 if len(prices) < 250:
                     st.error("Not enough historical data for this ticker.")
                 else:
-                    res = compute_events(prices, cross_type, top_n)
+                    direction = {"both": "both", "bullish": "golden", "bearish": "death"}[cross_type]
+                    res = compute_events(prices, direction, top_n, signal)
                     if res.empty:
                         st.warning("No crosses found.")
                     else:
                         st.session_state["result"] = {
-                            "res": res, "ticker": ticker, "cross": cross_type,
+                            "res": res, "ticker": ticker, "cross": cross_type, "signal": signal,
+                            "prices": prices,
                             "through": prices.index[-1].strftime("%m/%d/%Y"),
                             "run": datetime.now(ZoneInfo("America/New_York")).strftime("%m/%d/%Y"),
                         }
 
 r = st.session_state.get("result")
 if r:
-    title = f"{r['ticker']}: 50/200 SMA {r['cross'].title()} Crosses"
+    sig = r["signal"]
+    dir_txt = {"both": "", "bullish": " · Bullish only", "bearish": " · Bearish only"}[r["cross"]]
+    title = f"{APP_NAME} · {r['ticker']}: {sig} Signals{dir_txt}"
     foot = footer_text(r["through"], r["run"])
+    st.markdown(stats_html(r["res"], sig, r["ticker"], r["prices"].index[-1]), unsafe_allow_html=True)
+    st.plotly_chart(build_chart(r["prices"], r["res"], sig, r["ticker"], log_scale), width="stretch",
+                    config={"displaylogo": False, "displayModeBar": False, "scrollZoom": False,
+                            "doubleClick": "reset"})
     header, body, summary = build_model(r["res"], trimmed)
     st.markdown(build_html(header, body, summary, title, foot), unsafe_allow_html=True)
     st.caption("Swipe the table sideways to see every horizon. – means that window hasn't finished yet.")
+    fname = f"ProbEdge_{r['ticker']}_{re.sub(r'[^A-Za-z0-9]+', '_', sig).strip('_')}.png"
     st.download_button("Download table as PNG", render_png(r["res"], trimmed, title, foot),
-                       f"{r['ticker']}_50_200_sma_crosses.png", "image/png", on_click="ignore")
+                       fname, "image/png", on_click="ignore")
 
 st.markdown(f'<div style="text-align:center;color:{MUTED};font-size:12px;margin-top:1.5rem;">'
-            f"SMA Cross Study · {DISCLAIMER}</div>", unsafe_allow_html=True)
+            f"{APP_NAME} · {DISCLAIMER}</div>", unsafe_allow_html=True)
