@@ -32,6 +32,7 @@ RED_BG, RED_TX = "#f8d3d3", "#a02323"
 ALT_BG, WHITE, GRID, INK, MUTED = "#f3f6fa", "#ffffff", "#d5dde6", "#1b2733", "#6b7a8a"
 AVG_BG = "#e4ecf5"
 SOURCE = "Source: Yahoo Finance via yfinance"
+EVENT_OPTIONS = ["All", "5", "10", "15", "20", "25", "30", "40", "50"]
 DISCLAIMER = "Research only, not investment advice."
 
 st.set_page_config(page_title="SMA Cross Study", page_icon="📈", layout="centered",
@@ -73,8 +74,9 @@ def load_prices(ticker: str) -> pd.Series:
     return prices
 
 
-def compute_events(prices: pd.Series, cross_type: str, top_n: int) -> pd.DataFrame:
-    """Most recent golden/death crosses of the 50/200 SMA with forward returns and max drawdown."""
+def compute_events(prices: pd.Series, cross_type: str, top_n) -> pd.DataFrame:
+    """Most recent golden/death crosses of the 50/200 SMA with forward returns and max drawdown.
+    top_n=None shows every cross found."""
     sma50, sma200 = prices.rolling(50).mean(), prices.rolling(200).mean()
     golden = (sma50 > sma200) & (sma50.shift(1) <= sma200.shift(1))
     death = (sma50 < sma200) & (sma50.shift(1) >= sma200.shift(1))
@@ -84,7 +86,8 @@ def compute_events(prices: pd.Series, cross_type: str, top_n: int) -> pd.DataFra
     if cross_type in ("death", "both"):
         dates += list(death.index[death]); types += ["Death"] * int(death.sum())
     events = pd.DataFrame({"Date": dates, "Type": types}).sort_values("Date", ascending=False)
-    events = events.head(top_n).reset_index(drop=True)
+    if top_n is not None:
+        events = events.head(int(top_n)).reset_index(drop=True)
 
     rows = []
     for _, ev in events.iterrows():
@@ -261,10 +264,10 @@ def render_png(res: pd.DataFrame, trimmed: bool, title: str, foot: str) -> bytes
 
 # ---------------------------------------------------------------- controls
 with st.form("controls", border=True):
-    c1, c2, c3 = st.columns([1, 1, 1])
+    c1, c2, c3 = st.columns([1, 1, 1.3])
     ticker = c1.text_input("Ticker", value="TSLA").upper().strip()
     cross_type = c2.selectbox("Cross type", ["both", "golden", "death"])
-    top_n = c3.slider("Events", 5, 30, 15)
+    events_choice = c3.selectbox("Events (most recent)", EVENT_OPTIONS, index=0)
     go = st.form_submit_button("Generate table")
 trimmed = st.toggle("Show Trimmed Average (drops highest & lowest per horizon)", value=True)
 
@@ -273,6 +276,7 @@ if go:
     if not re.fullmatch(r"[A-Z0-9.\-^=]{1,15}", ticker or ""):
         st.error("That doesn't look like a ticker. Try something like TSLA.")
     else:
+        top_n = None if events_choice == "All" else int(events_choice)
         with st.spinner("Fetching data and calculating…"):
             try:
                 prices = load_prices(ticker)

@@ -18,6 +18,7 @@ Usage:
 Exit code 0 = health ok and (if the browser ran) the TSLA table rendered.
 """
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -97,7 +98,7 @@ def browser_e2e(base: str) -> tuple[str, str]:
                 while time.time() < end:
                     for fr in page.frames:
                         try:
-                            if fr.get_by_role("button", name="Generate Table").count() > 0:
+                            if fr.get_by_role("button", name=re.compile("generate table", re.I)).count() > 0:
                                 return fr
                             wake = fr.get_by_role("button", name="Yes, get this app back up!")
                             if not woke and wake.count() > 0:
@@ -118,7 +119,7 @@ def browser_e2e(base: str) -> tuple[str, str]:
             ticker = app.get_by_label("Ticker")
             if ticker.input_value().strip().upper() != "TSLA":
                 ticker.fill("TSLA")
-            app.get_by_role("button", name="Generate Table").click()
+            app.get_by_role("button", name=re.compile("generate table", re.I)).click()
             # Streamlit strips class names from HTML, so match any <table>.
             table = app.locator("table").first
             table.wait_for(timeout=120_000)
@@ -129,7 +130,7 @@ def browser_e2e(base: str) -> tuple[str, str]:
             ok = len(rows) >= 2 and ("Golden" in text or "Death" in text)
             where = "iframe" if app != page.main_frame else "main page"
             detail = (f"{len(rows)} table rows (incl. Avg) in {where}; "
-                      f"first row: {rows[0].split() if rows else '-'}; alerts: {alerts}")
+                      f"first row: {rows[0].split() if rows else '-'}; alerts: {alerts}; download_btn={app.get_by_text('Download table as PNG').count()}")
             return ("pass" if ok else "fail"), detail
         except Exception as e:  # noqa: BLE001
             try:
