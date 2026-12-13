@@ -169,3 +169,165 @@ def forward_returns(prices: pd.Series, trades: pd.DataFrame) -> pd.DataFrame:
             rec[lab] = (float(p.iloc[pos + h]) / rec["Price"] - 1.0) * 100.0 if pos + h < len(p) else np.nan
         rows.append(rec)
     return pd.DataFrame(rows)
+
+# ================================================================ timed exit / window peak
+RULE_EXIT = "exit"
+EXIT_HOLD_DAYS = {"1M": 21, "3M": 63, "6M": 126, "1Y": 252, "2Y": 504}
+
+
+def window_slice(prices: pd.Series, years: float | None = None, start=None) -> pd.Series:
+    """Prices inside the study window. years = look back N years from the last close; start = explicit first date."""
+    p = prices.astype(float).dropna()
+    if years is not None:
+        s = p.index[-1] - pd.DateOffset(years=years)
+        return p.loc[p.index >= s]
+    if start is not None:
+        return p.loc[p.index >= pd.Timestamp(start)]
+    return p
+
+
+def simulate(prices: pd.Series, threshold_pct: float, amount: float, rule: str = RULE_EXIT,
+             hold_days: int | None = None) -> dict:
+    """Run the crash-buy rules on the prices given (the study window). The running peak uses ONLY these prices.
+
+    hold_days=None -> hold forever (existing behaviour; rule is RULE_ATH or RULE_STEP).
+    hold_days=N    -> every buy is sold at the close N trading days later; proceeds go to cash.
+        rule RULE_EXIT ("After exit"): one open position at a time; after a sale the peak resets and is the highest
+             close since the exit date; the next buy is the first close X% below that peak.
+        rule RULE_ATH: buy on the first X% drop from the running window peak, re-armed by a new window high;
+             positions may overlap.
+        rule RULE_STEP: like RULE_ATH plus extra buys every further X% drop from the last buy; may overlap.
+    A trade whose exit would fall after the last date stays open and is marked to market at the last close.
+    """
+    p = prices.astype(float).dropna()
+    idx = p.index
+    n = len(idx)
+    thr = float(threshold_pct) / 100.0
+    timed = hold_days is not None
+    if not timed and rule == RULE_EXIT:
+        rule = RULE_ATH
+    closes = p.values
+    trades: list[dict] = []
+    open_pos: list[int] = []
+    peak = float(closes[0])
+    peak_i = 0
+    armed = True
+    last_buy = None
+    in_mkt = np.zeros(n, dtype=bool)
+    equity = np.zeros(n)
+    cash = 0.0
+    shares_open = 0.0
+
+    def open_trade(i, typ, trig, c):
+        nonlocal shares_open
+        t = {"buy_i": i, "Type": typ, "peak": peak, "trigger": trig, "price": c,
+             "shares": float(amount) / c,
+             "exit_i": (i + hold_days) if (timed and i + hold_days < n) else None}
+        trades.append(t)
+        open_pos.append(len(trades) - 1)
+        shares_open += t["shares"]
+
+    for i in range(n):
+        c = float(closes[i])
+        exited_today = False
+        if timed:
+            for k in list(open_pos):
+                t = trades[k]
+                if t["exit_i"] is not None and t["exit_i"] == i:
+                    cash += t["shares"] * c
+                    shares_open -= t["shares"]
+                    t["sell_price"] = c
+                    open_pos.remove(k)
+                    exited_today = True
+        if timed and rule == RULE_EXIT and exited_today:
+            peak, peak_i, armed, last_buy = c, i, True, None      # peak resets from the exit date
+        elif i > 0 and c > peak:
+            peak, peak_i = c, i
+            armed, last_buy = True, None
+        elif i > 0:
+            blocked = timed and rule == RULE_EXIT and bool(open_pos)
+            if armed and not blocked:
+                trig = peak * (1.0 - thr)
+                if c <= trig:
+                    open_trade(i, "Crash", trig, c)
+                    armed, last_buy = False, c
+            elif rule == RULE_STEP and last_buy is not None and not armed:
+                trig = last_buy * (1.0 - thr)
+                if c <= trig:
+                    open_trade(i, "Step", trig, c)
+                    last_buy = c
+        in_mkt[i] = shares_open > 1e-12
+        equity[i] = cash + shares_open * c
+
+    end_price = float(closes[-1])
+    rows = []
+    for t in trades:
+        closed = t.get("sell_price") is not None
+        sell_p = t["sell_price"] if closed else end_price
+        rows.append({
+            "BuyDate": idx[t["buy_i"]], "Type": t["Type"], "Peak": t["peak"], "Trigger": t["trigger"],
+            "BuyPrice": t["price"], "SellDate": idx[t["exit_i"]] if closed else pd.NaT,
+            "SellPrice": t["sell_price"] if closed else np.nan, "Status": "Closed" if closed else "Open",
+            "Shares": t["shares"], "Cash": float(amount), "Value": t["shares"] * sell_p,
+            "PnL": t["shares"] * sell_p - float(amount), "Return": (sell_p / t["price"] - 1.0) * 100.0,
+            "DaysHeld": (t["exit_i"] if closed else n - 1) - t["buy_i"],
+        })
+    tr = pd.DataFrame(rows)
+    eq = pd.Series(equity, index=idx)
+    out = {"prices": p, "trades": tr, "equity": eq, "in_market": pd.Series(in_mkt, index=idx), "rule": rule,
+           "timed": timed, "hold_days": hold_days, "threshold": thr, "amount": float(amount),
+           "start": idx[0], "end": idx[-1], "cash_end": cash}
+    st = {"price": end_price, "peak": peak, "peak_date": idx[peak_i], "armed": armed, "open": bool(open_pos),
+          "dd_from_peak": end_price / peak - 1.0, "trigger": None, "rearm_above": None}
+    if timed and rule == RULE_EXIT and open_pos:
+        t = trades[open_pos[0]]
+        planned = t["buy_i"] + hold_days
+        st["open_trade"] = {"buy_date": idx[t["buy_i"]], "buy_price": t["price"], "days_left": planned - (n - 1),
+                            "planned_exit": None, "ret": (end_price / t["price"] - 1.0) * 100.0}
+    elif armed:
+        st["trigger"] = peak * (1.0 - thr)
+    else:
+        if rule == RULE_STEP and last_buy is not None:
+            st["trigger"] = last_buy * (1.0 - thr)
+        st["rearm_above"] = peak
+    out["status"] = st
+    if tr.empty:
+        out.update(n_trades=0, invested=0.0, value=0.0)
+        return out
+    rets = tr["Return"]
+    invested = float(amount) * len(tr)
+    value = float(eq.iloc[-1])
+    mdd, mdd_date = max_drawdown(eq[eq > 0]) if (eq > 0).any() else (float("nan"), None)
+    yrs = max((idx[-1] - idx[0]).days / 365.25, 1e-9)
+    tot = value / invested
+    cagr = (tot ** (1.0 / yrs) - 1.0) * 100.0 if tot > 0 and yrs >= 1.0 else float("nan")
+    flows, dts = [], []
+    for _, t in tr.iterrows():
+        flows.append(-float(amount)); dts.append(t["BuyDate"])
+        if t["Status"] == "Closed":
+            flows.append(float(t["Value"])); dts.append(t["SellDate"])
+    open_val = float(tr.loc[tr["Status"] == "Open", "Value"].sum())
+    if open_val > 0:
+        flows.append(open_val); dts.append(idx[-1])
+    xi = xirr(dts, flows) if (idx[-1] - tr["BuyDate"].iloc[0]).days >= 365 else float("nan")
+    out.update(n_trades=len(tr), n_closed=int((tr["Status"] == "Closed").sum()),
+               n_open=int((tr["Status"] == "Open").sum()), invested=invested, value=value, pnl=value - invested,
+               total_return=(tot - 1.0) * 100.0, win_rate=float((rets > 0).mean() * 100.0),
+               avg_ret=float(rets.mean()), med_ret=float(rets.median()), cagr=cagr, years=yrs,
+               xirr=xi * 100.0 if not pd.isna(xi) else float("nan"),
+               max_dd=mdd * 100.0 if not pd.isna(mdd) else float("nan"), max_dd_date=mdd_date,
+               time_in_mkt=float(in_mkt.mean() * 100.0))
+    return out
+
+
+def buy_and_hold(prices: pd.Series, capital: float) -> dict:
+    """Invest `capital` at the first close of the window and hold to the last close."""
+    p = prices.astype(float).dropna()
+    val = capital * p / float(p.iloc[0])
+    mdd, mdd_date = max_drawdown(val)
+    yrs = max((p.index[-1] - p.index[0]).days / 365.25, 1e-9)
+    tot = float(val.iloc[-1]) / capital
+    return {"invested": capital, "value": float(val.iloc[-1]), "pnl": float(val.iloc[-1]) - capital,
+            "total_return": (tot - 1.0) * 100.0,
+            "cagr": ((tot ** (1 / yrs) - 1) * 100.0) if yrs >= 1 else float("nan"),
+            "max_dd": mdd * 100.0, "max_dd_date": mdd_date, "series": val}

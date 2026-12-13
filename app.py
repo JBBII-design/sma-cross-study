@@ -23,6 +23,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 import crash_study as cs
+import crash_timed_ui as ctu
 import branding
 
 # ---------------------------------------------------------------- constants
@@ -532,6 +533,9 @@ def render_ma_study():
 CD_PRESETS = {"TQQQ -30% ($2k)": ("TQQQ", 30, 2000), "QQQ -20% ($2k)": ("QQQ", 20, 2000),
               "QQQ -30% ($2k)": ("QQQ", 30, 2000), "SOXL -30% ($2k)": ("SOXL", 30, 2000)}
 CD_RULES = {cs.RULE_ATH: "New All-Time High (post rule)", cs.RULE_STEP: "Every -X% step from last buy"}
+CD_RULES_ALL = dict(CD_RULES, **{cs.RULE_EXIT: "After exit"})
+CD_RANGES = {"Max": None, "Last 10 years": 10, "Last 5 years": 5, "Last 3 years": 3, "Last 1 year": 1, "Custom": "custom"}
+CD_EXITS = {"1M": 21, "3M": 63, "6M": 126, "1Y": 252, "2Y": 504, "Custom": None}
 CD_WINDOWS = {"All": None, "10Y": 10, "5Y": 5, "3Y": 3, "1Y": 1}
 CD_GREEN, CD_BLUE, CD_ORANGE, CD_RED = "#16A34A", "#2563EB", "#F59E0B", "#DC2626"
 PLOT_CFG = {"displaylogo": False, "displayModeBar": False, "scrollZoom": False, "doubleClick": "reset"}
@@ -774,17 +778,49 @@ def render_crash_study():
             amount = c2.number_input("Buy amount per crash ($)", min_value=100, max_value=10_000_000, step=100,
                                      key="cd_amt", on_change=_cd_clear_preset)
             thr = st.slider("Drawdown threshold from all-time high (%)", 5, 80, key="cd_thr", on_change=_cd_clear_preset)
-            start_mode = st.radio("Start", ["Inception", "Custom date"], horizontal=True, key="cd_start_mode")
+            range_key = st.segmented_control("Date range", list(CD_RANGES), default="Max", key="cd_range") or "Max"
             start = None
-            if start_mode == "Custom date":
+            if range_key == "Custom":
                 start = pd.Timestamp(st.date_input("Start date", value=date(2010, 1, 1), min_value=date(1970, 1, 1),
                                                    max_value=date.today(), key="cd_start_date"))
-            rule_key = st.selectbox("Re-arm rule", list(CD_RULES), format_func=lambda k: CD_RULES[k].replace("X", str(thr)),
-                                    key="cd_rule")
-    t1, t2 = st.columns([1, 2])
-    log_scale = t1.toggle("Log scale", value=True, key="cd_log")
-    win_label = t2.segmented_control("Chart window", list(CD_WINDOWS), default="All", key="cd_win",
-                                     label_visibility="collapsed") or "All"
+            exit_mode = st.radio("Exit rule", ["Hold forever", "Timed exit"], horizontal=True, key="cd_exit_mode")
+            timed = exit_mode == "Timed exit"
+            hold_days = None
+            if timed:
+                hp = st.segmented_control("Holding period (sell at that day's close)", list(CD_EXITS), default="6M",
+                                          key="cd_hold") or "6M"
+                hold_days = CD_EXITS[hp]
+                if hp == "Custom":
+                    hold_days = int(st.number_input("Custom holding period (trading days)", min_value=1, max_value=2520,
+                                                    value=126, step=1, key="cd_hold_custom"))
+            rule_opts = list(CD_RULES) + ([cs.RULE_EXIT] if timed else [])
+            if st.session_state.get("cd_rule") not in rule_opts:
+                st.session_state["cd_rule"] = cs.RULE_EXIT if timed else cs.RULE_ATH
+            if timed and "cd_rule_timed_seen" not in st.session_state:
+                st.session_state["cd_rule_timed_seen"] = True
+                st.session_state["cd_rule"] = cs.RULE_EXIT
+            rule_key = st.selectbox("Re-arm rule", rule_opts,
+                                    format_func=lambda k: CD_RULES_ALL[k].replace("X", str(thr)), key="cd_rule")
+            if timed and rule_key == cs.RULE_EXIT:
+                st.caption("After exit: one open position at a time. After a sale, the peak resets and becomes the highest "
+                           "close since the exit date; the next buy is the first close X% below that peak.")
+            elif timed and rule_key == cs.RULE_ATH:
+                st.caption("New high: a buy happens on the first X% drop from the running peak, and the next buy waits for a "
+                           "new peak high. Each buy is sold after its own holding period, so positions can overlap.")
+            elif timed:
+                st.caption("Step: like New high, plus extra buys every further X% drop from the last buy. Each buy is sold "
+                           "after its own holding period, so positions can overlap.")
+            elif range_key != "Max":
+                st.caption("Hold forever: buys are kept, never sold. The peak is the highest close since the window start.")
+    windowed = range_key != "Max"
+    if timed or windowed:
+        log_scale = st.toggle("Log scale", value=True, key="cd_log")
+        win_label = "All"
+    else:
+        t1, t2 = st.columns([1, 2])
+        log_scale = t1.toggle("Log scale", value=True, key="cd_log")
+        win_label = t2.segmented_control("Chart window", list(CD_WINDOWS), default="All", key="cd_win",
+                                         label_visibility="collapsed") or "All"
     if not re.fullmatch(r"[A-Z0-9.\-^=]{1,15}", ticker or ""):
         st.error("That doesn't look like a ticker. Try something like TQQQ.")
         return
@@ -796,6 +832,22 @@ def render_crash_study():
         return
     if len(prices) < 60:
         st.error("Not enough price history for this ticker.")
+        return
+    if timed or windowed:
+        if range_key == "Custom":
+            w = cs.window_slice(prices, start=start)
+            wlabel = f"from {start:%m/%d/%Y}"
+        elif range_key == "Max":
+            w, wlabel = prices, "Max"
+        else:
+            w = cs.window_slice(prices, years=CD_RANGES[range_key])
+            wlabel = range_key
+        if len(w) < 30:
+            st.error("Not enough price history inside that date range.")
+            return
+        st.caption(f"Window: {w.index[0]:%m/%d/%Y} → {w.index[-1]:%m/%d/%Y}. The running peak is computed only from closes "
+                   "inside this window (it starts at the window's first close), so earlier highs are ignored.")
+        render_timed_results(ticker, w, thr, amount, rule_key, hold_days if timed else None, wlabel, log_scale)
         return
     try:
         r = cs.run_study(prices, thr, amount, start=start, rule=rule_key)
@@ -840,6 +892,51 @@ def render_crash_study():
                "Horizons: 1M=21, 3M=63, 6M=126, 1Y=252, 3Y=756, 5Y=1260 trading days. "
                "The all-time high uses the full price history; with a custom start, a study that begins inside a crash "
                "waits for a new high. Monthly DCA starts on the study's first trading day.")
+
+
+
+def render_timed_results(ticker, prices_all, thr, amount, rule, hold_days, window_label, log_scale):
+    """Results for timed exit (any re-arm) or hold-forever on a window whose peak starts inside the window."""
+    w = prices_all
+    r = cs.simulate(w, thr, amount, rule, hold_days)
+    thr_i = int(thr)
+    exit_txt = "hold forever" if hold_days is None else f"exit after {hold_days} trading days"
+    label = f"−{thr_i}% · {exit_txt} · {CD_RULES_ALL[r['rule']]} · {window_label}"
+    through = prices_all.index[-1].strftime("%m/%d/%Y")
+    run_date = datetime.now(ZoneInfo("America/New_York")).strftime("%m/%d/%Y")
+    if r["n_trades"] == 0:
+        head, det = ctu.live_status_text(r, thr_i)
+        st.info(f"{ticker} never triggered a −{thr_i}% buy in this window ({r['start']:%m/%d/%Y} → {r['end']:%m/%d/%Y}). "
+                f"Live status: {head}.")
+        return
+    bh = cs.buy_and_hold(w, r["invested"])
+    dca = cs.monthly_dca(w, r["invested"], w.index[0])
+    st.markdown(ctu.kpi_html(r, ticker, label), unsafe_allow_html=True)
+    st.markdown(ctu.compare_html(r, bh, dca), unsafe_allow_html=True)
+    with st.container(key="cd_charts"):
+        ca, cb = st.columns(2)
+        with ca:
+            st.markdown(f'<b style="color:{NAVY}">{html.escape(ticker)} price, buys and sells</b>', unsafe_allow_html=True)
+            st.plotly_chart(ctu.price_chart(r, ticker, log_scale), width="stretch", config=PLOT_CFG)
+        with cb:
+            st.markdown(f'<b style="color:{NAVY}">Strategy equity vs. buy-and-hold and monthly DCA</b>', unsafe_allow_html=True)
+            st.plotly_chart(ctu.equity_chart(r, bh, dca, log_scale), width="stretch", config=PLOT_CFG)
+    foot = (f"{APP_NAME}  |  {SOURCE}  |  Price returns on Close, split-adjusted, no dividends, no taxes or fees  |  "
+            f"Window {r['start']:%m/%d/%Y} → {r['end']:%m/%d/%Y}  |  Data through {through}, run {run_date}  |  {DISCLAIMER}")
+    h, b, sm = ctu.trade_model(r)
+    st.markdown(build_html(h, b, sm, "Trade log (newest first) · open trades are marked to market at the last close", foot),
+                unsafe_allow_html=True)
+    log_df = r["trades"].copy()
+    log_df["BuyDate"] = log_df["BuyDate"].dt.strftime("%Y-%m-%d")
+    log_df["SellDate"] = log_df["SellDate"].dt.strftime("%Y-%m-%d").fillna("")
+    log_df = log_df.rename(columns={"BuyDate": "Buy Date", "BuyPrice": "Buy Price", "SellDate": "Sell Date",
+                                   "SellPrice": "Sell Price", "DaysHeld": "Trading Days Held", "Return": "Return %",
+                                   "PnL": "P&L $", "Peak": "Peak Before Buy", "Trigger": "Trigger Price"})
+    st.download_button("Download trade log (CSV)", log_df.round(4).to_csv(index=False).encode(),
+                       f"ProbEdge_{ticker}_timed_{thr_i}pct.csv", "text/csv", on_click="ignore")
+    st.caption("Swipe the tables sideways to see every column. Open = the exit date falls after the last close, so the trade "
+               "is marked to market and counted in win rate and averages. Days held are trading days. "
+               "The running peak uses only closes inside the selected window.")
 
 
 # ---------------------------------------------------------------- dispatch
