@@ -7,7 +7,7 @@ import html
 import io
 import os
 import re
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import matplotlib
@@ -20,6 +20,9 @@ import pandas as pd
 import streamlit as st
 import yfinance as yf
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+
+import crash_study as cs
 
 # ---------------------------------------------------------------- constants
 HORIZONS = [("30d", 21), ("90d", 63), ("180d", 126), ("1Y", 252),
@@ -99,6 +102,11 @@ div[data-testid="stForm"] {{border:1px solid {GRID};border-radius:10px;padding:1
 <div class="sma-hero">{_logo}<div><h1>Prob Edge</h1>
 <p>Moving-average signal study: what happened next</p></div></div>
 """, unsafe_allow_html=True)
+
+st.markdown("<style>" + '\n/* ---------- Prob Edge: mobile / touch / landscape layer ---------- */\n.block-container{padding-left:max(1rem,env(safe-area-inset-left))!important;padding-right:max(1rem,env(safe-area-inset-right))!important;}\ninput,textarea,select,[data-baseweb="select"] input{font-size:16px!important;}\ndiv[data-baseweb="input"],div[data-baseweb="base-input"],div[data-baseweb="select"]>div{min-height:44px;}\n.stButton button,.stDownloadButton button,div[data-testid="stFormSubmitButton"] button{min-height:44px;}\nbutton[data-testid^="stBaseButton-pills"],button[data-testid^="stBaseButton-segmented"]{min-height:44px;font-size:15px;}\n[data-testid="stExpander"] summary{min-height:44px;}\ndiv[data-testid="stSlider"] [role="slider"]{width:22px;height:22px;}\ndiv[data-testid="stSegmentedControl"] button{min-height:44px;font-weight:700;}\n.pe-mode-note{color:#6b7a8a;font-size:12.5px;margin:2px 0 8px;}\n.pe-tile .v.pos{color:#14663a;} .pe-tile .v.neg{color:#a02323;}\n.cd-grid{display:grid;grid-template-columns:repeat(4,1fr);}\n.cd-flag{display:inline-block;font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:9px;letter-spacing:.3px;}\n.cd-flag.on{background:#cdeedb;color:#14663a;} .cd-flag.off{background:#fde9c8;color:#8a5a00;}\n.cd-cmp{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;}\n.cd-cmp th{background:#1f5fa8;color:#fff;text-align:right;padding:8px 10px;font-weight:700;}\n.cd-cmp th:first-child,.cd-cmp td:first-child{text-align:left;}\n.cd-cmp td{padding:7px 10px;text-align:right;border-bottom:1px solid #d5dde6;}\n.cd-cmp tr:nth-child(even) td{background:#f3f6fa;}\n.cd-cmp td.win{font-weight:800;color:#14663a;}\n.pe-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;}\n.st-key-cd_charts [data-testid="stHorizontalBlock"]{flex-direction:column;gap:.6rem;}\n.st-key-cd_charts [data-testid="stColumn"]{width:100%!important;min-width:100%!important;flex:1 1 100%!important;}\n@media (max-width:768px){\n  .block-container{padding-top:max(.6rem,env(safe-area-inset-top))!important;padding-bottom:1.5rem!important;\n    padding-left:max(.7rem,env(safe-area-inset-left))!important;padding-right:max(.7rem,env(safe-area-inset-right))!important;}\n  .sma-hero{padding:10px 12px;margin-bottom:8px;gap:10px;border-radius:9px;}\n  .sma-hero h1{font-size:1.3rem;} .sma-hero p{font-size:.78rem;margin-top:2px;}\n  .sma-hero img{height:34px!important;}\n  .pe-grid,.cd-grid{grid-template-columns:repeat(2,1fr);}\n  .pe-tile{padding:9px 10px;} .pe-tile .v{font-size:20px;} .pe-tile .k{font-size:10.5px;}\n  /* keep paired form controls side by side on a phone instead of one tall stack */\n  div[data-testid="stForm"] div[data-testid="stHorizontalBlock"],\n  .st-key-cd_controls div[data-testid="stHorizontalBlock"]{flex-wrap:wrap;gap:.5rem;}\n  div[data-testid="stForm"] [data-testid="stColumn"],\n  .st-key-cd_controls [data-testid="stColumn"]{min-width:calc(50% - .5rem)!important;flex:1 1 calc(50% - .5rem)!important;width:auto!important;}\n  .cd-cmp{font-size:13px;} .cd-cmp th,.cd-cmp td{padding:6px 7px;}\n}\n@media (max-width:420px){ .pe-tile .v{font-size:18px;} .pe-tile .s{font-size:10.5px;} }\n/* landscape phone (iPhone 844x390 / 932x430 and similar): compact, charts side by side */\n@media (orientation:landscape) and (max-height:500px), (min-width:640px) and (max-width:932px) and (max-height:500px){\n  .block-container{max-width:none!important;padding-top:.4rem!important;padding-bottom:1rem!important;\n    padding-left:max(.9rem,env(safe-area-inset-left))!important;padding-right:max(.9rem,env(safe-area-inset-right))!important;}\n  .sma-hero{padding:6px 12px;margin-bottom:6px;} .sma-hero h1{font-size:1.05rem;} .sma-hero p{display:none;}\n  .sma-hero img{height:28px!important;}\n  .pe-grid,.cd-grid{grid-template-columns:repeat(4,1fr);}\n  .pe-tile{padding:7px 9px;} .pe-tile .v{font-size:17px;} .pe-tile .k{font-size:10px;} .pe-tile .s{font-size:10px;}\n  .st-key-cd_charts [data-testid="stHorizontalBlock"]{flex-direction:row;}\n  .st-key-cd_controls{display:grid!important;grid-template-columns:1fr 1fr;column-gap:1rem;row-gap:.4rem;}\n  .st-key-cd_controls>div{min-width:0;}\n  .st-key-cd_preset,.st-key-cd_controls>[data-testid="stHorizontalBlock"]{grid-column:1/-1;}\n  .st-key-cd_charts [data-testid="stColumn"]{width:calc(50% - .3rem)!important;min-width:0!important;flex:1 1 0!important;}\n}\n' + "</style>", unsafe_allow_html=True)
+
+MODES = ["MA Cross Study", "Crash Dip-Buy Study"]
+mode = st.segmented_control("Study", MODES, default=MODES[0], key="mode", label_visibility="collapsed", width="stretch") or MODES[0]
 
 
 # ---------------------------------------------------------------- data
@@ -448,66 +456,389 @@ def build_chart(prices: pd.Series, res: pd.DataFrame, signal: str, ticker: str, 
 
 
 # ---------------------------------------------------------------- controls
-with st.form("controls", border=True):
-    c1, c2 = st.columns([1, 2])
-    ticker = c1.text_input("Ticker", value="TSLA").upper().strip()
-    signal = c2.selectbox("Signal", SIGNAL_OPTIONS, index=0)
-    c3, c4 = st.columns([1, 1])
-    cross_type = c3.selectbox("Direction", ["both", "bullish", "bearish"],
-                              format_func=lambda v: {"both": "Both", "bullish": "Bullish (golden / cross up)",
-                                                     "bearish": "Bearish (death / cross down)"}[v])
-    events_choice = c4.selectbox("Signals shown (most recent)", EVENT_OPTIONS, index=0)
-    submitted = st.form_submit_button("Generate study")
-t1, t2 = st.columns(2)
-trimmed = t1.toggle("Show Trimmed Average rows", value=True,
-                    help="Drops the highest and lowest value in each horizon before averaging.")
-log_scale = t2.toggle("Log-scale price chart", value=False)
+def render_ma_study():
+    with st.form("controls", border=True):
+        c1, c2 = st.columns([1, 2])
+        ticker = c1.text_input("Ticker", value="TSLA").upper().strip()
+        signal = c2.selectbox("Signal", SIGNAL_OPTIONS, index=0)
+        c3, c4 = st.columns([1, 1])
+        cross_type = c3.selectbox("Direction", ["both", "bullish", "bearish"],
+                                  format_func=lambda v: {"both": "Both", "bullish": "Bullish (golden / cross up)",
+                                                         "bearish": "Bearish (death / cross down)"}[v])
+        events_choice = c4.selectbox("Signals shown (most recent)", EVENT_OPTIONS, index=0)
+        submitted = st.form_submit_button("Generate study")
+    t1, t2 = st.columns(2)
+    trimmed = t1.toggle("Show Trimmed Average rows", value=True,
+                        help="Drops the highest and lowest value in each horizon before averaging.")
+    log_scale = t2.toggle("Log-scale price chart", value=False)
 
-if submitted:
-    st.session_state.pop("result", None)
-    if not re.fullmatch(r"[A-Z0-9.\-^=]{1,15}", ticker or ""):
-        st.error("That doesn't look like a ticker. Try something like TSLA.")
-    else:
-        top_n = None if events_choice == "All" else int(events_choice)
-        with st.spinner("Fetching data and calculating…"):
-            try:
-                prices = load_prices(ticker)
-            except Exception:
-                prices = None
-                st.error(f"Couldn't get price data for {ticker} right now. Check the symbol, or try again "
-                         "in a few minutes (the free data source sometimes limits requests).")
-            if prices is not None:
-                if len(prices) < 250:
-                    st.error("Not enough historical data for this ticker.")
-                else:
-                    direction = {"both": "both", "bullish": "golden", "bearish": "death"}[cross_type]
-                    res = compute_events(prices, direction, top_n, signal)
-                    if res.empty:
-                        st.warning("No crosses found.")
+    if submitted:
+        st.session_state.pop("result", None)
+        if not re.fullmatch(r"[A-Z0-9.\-^=]{1,15}", ticker or ""):
+            st.error("That doesn't look like a ticker. Try something like TSLA.")
+        else:
+            top_n = None if events_choice == "All" else int(events_choice)
+            with st.spinner("Fetching data and calculating…"):
+                try:
+                    prices = load_prices(ticker)
+                except Exception:
+                    prices = None
+                    st.error(f"Couldn't get price data for {ticker} right now. Check the symbol, or try again "
+                             "in a few minutes (the free data source sometimes limits requests).")
+                if prices is not None:
+                    if len(prices) < 250:
+                        st.error("Not enough historical data for this ticker.")
                     else:
-                        st.session_state["result"] = {
-                            "res": res, "ticker": ticker, "cross": cross_type, "signal": signal,
-                            "prices": prices,
-                            "through": prices.index[-1].strftime("%m/%d/%Y"),
-                            "run": datetime.now(ZoneInfo("America/New_York")).strftime("%m/%d/%Y"),
-                        }
+                        direction = {"both": "both", "bullish": "golden", "bearish": "death"}[cross_type]
+                        res = compute_events(prices, direction, top_n, signal)
+                        if res.empty:
+                            st.warning("No crosses found.")
+                        else:
+                            st.session_state["result"] = {
+                                "res": res, "ticker": ticker, "cross": cross_type, "signal": signal,
+                                "prices": prices,
+                                "through": prices.index[-1].strftime("%m/%d/%Y"),
+                                "run": datetime.now(ZoneInfo("America/New_York")).strftime("%m/%d/%Y"),
+                            }
 
-r = st.session_state.get("result")
-if r:
-    sig = r["signal"]
-    dir_txt = {"both": "", "bullish": " · Bullish only", "bearish": " · Bearish only"}[r["cross"]]
-    title = f"{APP_NAME} · {r['ticker']}: {sig} Signals{dir_txt}"
-    foot = footer_text(r["through"], r["run"])
-    st.markdown(stats_html(r["res"], sig, r["ticker"], r["prices"].index[-1]), unsafe_allow_html=True)
-    st.plotly_chart(build_chart(r["prices"], r["res"], sig, r["ticker"], log_scale), width="stretch",
-                    config={"displaylogo": False, "displayModeBar": False, "scrollZoom": False,
-                            "doubleClick": "reset"})
-    header, body, summary = build_model(r["res"], trimmed)
-    st.markdown(build_html(header, body, summary, title, foot), unsafe_allow_html=True)
-    st.caption("Swipe the table sideways to see every horizon. – means that window hasn't finished yet.")
-    fname = f"ProbEdge_{r['ticker']}_{re.sub(r'[^A-Za-z0-9]+', '_', sig).strip('_')}.png"
-    st.download_button("Download table as PNG", render_png(r["res"], trimmed, title, foot),
-                       fname, "image/png", on_click="ignore")
+    r = st.session_state.get("result")
+    if r:
+        sig = r["signal"]
+        dir_txt = {"both": "", "bullish": " · Bullish only", "bearish": " · Bearish only"}[r["cross"]]
+        title = f"{APP_NAME} · {r['ticker']}: {sig} Signals{dir_txt}"
+        foot = footer_text(r["through"], r["run"])
+        st.markdown(stats_html(r["res"], sig, r["ticker"], r["prices"].index[-1]), unsafe_allow_html=True)
+        st.plotly_chart(build_chart(r["prices"], r["res"], sig, r["ticker"], log_scale), width="stretch",
+                        config={"displaylogo": False, "displayModeBar": False, "scrollZoom": False,
+                                "doubleClick": "reset"})
+        header, body, summary = build_model(r["res"], trimmed)
+        st.markdown(build_html(header, body, summary, title, foot), unsafe_allow_html=True)
+        st.caption("Swipe the table sideways to see every horizon. – means that window hasn't finished yet.")
+        fname = f"ProbEdge_{r['ticker']}_{re.sub(r'[^A-Za-z0-9]+', '_', sig).strip('_')}.png"
+        st.download_button("Download table as PNG", render_png(r["res"], trimmed, title, foot),
+                           fname, "image/png", on_click="ignore")
+
+
+
+# ================================================================ Crash Dip-Buy Study
+CD_PRESETS = {"TQQQ -30% ($2k)": ("TQQQ", 30, 2000), "QQQ -20% ($2k)": ("QQQ", 20, 2000),
+              "QQQ -30% ($2k)": ("QQQ", 30, 2000), "SOXL -30% ($2k)": ("SOXL", 30, 2000)}
+CD_RULES = {cs.RULE_ATH: "New All-Time High (post rule)", cs.RULE_STEP: "Every -X% step from last buy"}
+CD_WINDOWS = {"All": None, "10Y": 10, "5Y": 5, "3Y": 3, "1Y": 1}
+CD_GREEN, CD_BLUE, CD_ORANGE, CD_RED = "#16A34A", "#2563EB", "#F59E0B", "#DC2626"
+PLOT_CFG = {"displaylogo": False, "displayModeBar": False, "scrollZoom": False, "doubleClick": "reset"}
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def load_history(ticker: str) -> pd.Series:
+    return cs.fetch_prices(ticker)   # raises on failure so a failed download is not cached
+
+
+def usd(v, d=0) -> str:
+    if v is None or pd.isna(v):
+        return "–"
+    if abs(v) < 1 and v != 0:
+        return f"${v:,.4f}"
+    return f"${v:,.{d}f}"
+
+
+def px_fmt(v) -> str:
+    return "–" if v is None or pd.isna(v) else (f"${v:,.2f}" if abs(v) >= 1 else f"${v:,.4f}")
+
+
+def _cd_apply_preset():
+    sel = st.session_state.get("cd_preset")
+    if sel in CD_PRESETS:
+        t, thr, amt = CD_PRESETS[sel]
+        st.session_state["cd_ticker"], st.session_state["cd_thr"], st.session_state["cd_amt"] = t, thr, amt
+
+
+def _cd_clear_preset():
+    st.session_state["cd_preset"] = None
+
+
+def cd_tile(k, v, sub="", cls=""):
+    return (f'<div class="pe-tile"><div class="k">{html.escape(k)}</div><div class="v {cls}">{v}</div>'
+            + (f'<div class="s">{sub}</div>' if sub else "") + "</div>")
+
+
+def cd_kpi_html(r: dict, ticker: str) -> str:
+    s = r["status"]
+    thr = int(round(r["threshold"] * 100))
+    xi = r["xirr"]
+    e = html.escape
+    if s["armed"]:
+        nt = cd_tile("Next buy trigger", e(px_fmt(s["trigger"])),
+                     '<span class="cd-flag on">ARMED</span> buys at a close ≤ this')
+    elif s["trigger"] is not None:
+        nt = cd_tile("Next buy trigger", e(px_fmt(s["trigger"])),
+                     f'<span class="cd-flag off">STEP</span> or new high &gt; {e(px_fmt(s["rearm_above"]))}')
+    else:
+        nt = cd_tile("Next buy trigger", f'New high &gt; {e(px_fmt(s["rearm_above"]))}',
+                     f'<span class="cd-flag off">WAITING</span> then −{thr}% from it (now {e(px_fmt(s["trigger_after_rearm"]))})')
+    tiles = [
+        cd_tile("Total invested", e(usd(r["invested"])), f'{r["n_buys"]} buys × {e(usd(r["amount"]))}'),
+        cd_tile("Portfolio value", e(usd(r["value"])), f'{r["shares"]:,.2f} shares held'),
+        cd_tile("Return multiple", f'{r["multiple"]:.2f}x', f'{r["total_return"]:+,.0f}% total return',
+                "pos" if r["total_return"] > 0 else "neg"),
+        cd_tile("XIRR (annualized)", "–" if pd.isna(xi) else f"{xi * 100:.1f}%",
+                "money-weighted" if not pd.isna(xi) else "needs 1Y+ held", "" if pd.isna(xi) else ("pos" if xi > 0 else "neg")),
+        cd_tile("Total buys", f'{r["n_buys"]}', f'{r["trades"]["Date"].iloc[0]:%m/%d/%Y} → {r["trades"]["Date"].iloc[-1]:%m/%d/%Y}'),
+        cd_tile("Max portfolio drawdown", f'{r["max_dd"]:.1f}%', f'trough {r["max_dd_date"]:%m/%d/%Y}', "neg"),
+        cd_tile("Drawdown from ATH now", f'{s["dd_now"] * 100:.1f}%',
+                f'ATH {e(px_fmt(s["ath"]))} · {s["ath_date"]:%m/%d/%Y}', "neg" if s["dd_now"] < -0.0005 else ""),
+        nt,
+    ]
+    return (f'<div class="pe-stats"><div class="hd"><b>Crash Dip-Buy · KPIs</b>'
+            f'<span>{e(ticker)} · −{thr}% from ATH · {e(CD_RULES[r["rule"]].replace("X", str(thr)))}</span></div>'
+            f'<div class="cd-grid">{"".join(tiles)}</div></div>')
+
+
+def cd_compare_html(r: dict, d: dict | None) -> str:
+    if d is None:
+        return ""
+    def row(lab, a, b, win=None):
+        ca = ' class="win"' if win == "a" else ""
+        cb = ' class="win"' if win == "b" else ""
+        return f"<tr><td>{lab}</td><td{ca}>{a}</td><td{cb}>{b}</td></tr>"
+    def pick(x, y, higher=True):
+        if pd.isna(x) or pd.isna(y) or x == y:
+            return None
+        return "a" if (x > y) == higher else "b"
+    xa, xb = r["xirr"], d["xirr"]
+    sub = lambda dt: f'<br><span style="color:{MUTED};font-size:11px">{dt:%m/%d/%Y}</span>'
+    rows = [
+        row("Capital invested", usd(r["invested"]), usd(d["invested"])),
+        row("Ending value", usd(r["value"]), usd(d["value"]), pick(r["value"], d["value"])),
+        row("Multiple", f'{r["multiple"]:.2f}x', f'{d["multiple"]:.2f}x', pick(r["multiple"], d["multiple"])),
+        row("Total return", f'{r["total_return"]:+,.0f}%', f'{d["total_return"]:+,.0f}%', pick(r["total_return"], d["total_return"])),
+        row("XIRR", "–" if pd.isna(xa) else f"{xa * 100:.1f}%", "–" if pd.isna(xb) else f"{xb * 100:.1f}%", pick(xa, xb)),
+        row("Max drawdown (peak→trough)", f'{r["max_dd"]:.1f}%' + sub(r["max_dd_date"]),
+            f'{d["max_dd"]:.1f}%' + sub(d["max_dd_date"]), pick(r["max_dd"], d["max_dd"])),
+    ]
+    diff = (r["value"] / d["value"] - 1) * 100
+    verdict = (f'Crash-only ended <b>{abs(diff):.0f}% {"above" if diff >= 0 else "below"}</b> monthly DCA with the same '
+               f'{usd(r["invested"])} (DCA = {usd(d["each"], 2)} on the first trading day of each of {d["n"]} months, '
+               f'from {r["start"]:%m/%d/%Y}).')
+    return (f'<div class="pe-stats"><div class="hd"><b>Crash-Only vs. Monthly DCA</b><span>same total capital</span></div>'
+            f'<div class="pe-scroll"><table class="cd-cmp"><thead><tr><th></th><th>Crash-only</th><th>Monthly DCA</th></tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table></div>'
+            f'<div style="padding:9px 12px;font-size:12.5px;color:{INK};line-height:1.4;">{verdict}</div></div>')
+
+
+def _window(obj, years):
+    if years is None:
+        return obj
+    return obj.loc[obj.index[-1] - pd.DateOffset(years=years):]
+
+
+def cd_price_chart(r: dict, ticker: str, log: bool, years) -> go.Figure:
+    p = _window(r["prices"], years)
+    a = r["ath"].reindex(p.index)
+    thr = r["threshold"]
+    tr = r["trades"]
+    tr = tr[tr["Date"] >= p.index[0]]
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=p.index, y=p.values, name="Price", mode="lines", line=dict(color="#334155", width=1.4),
+                             hovertemplate="%{x|%m/%d/%Y}<br>$%{y:,.2f}<extra>Price</extra>"))
+    fig.add_trace(go.Scatter(x=a.index, y=a.values, name="All-time high", mode="lines",
+                             line=dict(color=CD_ORANGE, width=2.2), hovertemplate="$%{y:,.2f}<extra>ATH</extra>"))
+    fig.add_trace(go.Scatter(x=a.index, y=(a * (1 - thr)).values, name=f"−{int(round(thr * 100))}% trigger line",
+                             mode="lines", line=dict(color=CD_RED, width=1, dash="dot"),
+                             hovertemplate="$%{y:,.2f}<extra>trigger</extra>"))
+    for typ, sym, nm in (("Crash", "circle", "Crash buy"), ("Step", "diamond", "Step buy")):
+        t = tr[tr["Type"] == typ]
+        if t.empty:
+            continue
+        fig.add_trace(go.Scatter(
+            x=t["Date"], y=t["Price"], mode="markers", name=f"{nm} ({len(t)})",
+            marker=dict(symbol=sym, size=15, color=CD_GREEN, line=dict(color="white", width=2)),
+            customdata=np.stack([t["Drawdown"].values, t["Gain"].values], axis=-1),
+            hovertemplate=f"<b>{nm}</b> %{{x|%m/%d/%Y}}<br>Close $%{{y:,.2f}}<br>Drawdown %{{customdata[0]:.1f}}%"
+                          "<br>Gain since %{customdata[1]:+,.0f}%<extra></extra>"))
+    fig.update_layout(
+        template="plotly_white", height=400, margin=dict(l=4, r=4, t=48, b=8), dragmode=False,
+        font=dict(family='-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif', size=12, color=INK),
+        legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0, xanchor="left", font=dict(size=10.5),
+                    bgcolor="rgba(0,0,0,0)", itemsizing="constant"),
+        hovermode="closest", paper_bgcolor="white", plot_bgcolor="white",
+        xaxis=dict(showgrid=False, type="date", tickfont=dict(size=11, color=MUTED), fixedrange=True),
+        yaxis=dict(type="log" if log else "linear", gridcolor="#e6ebf1", tickprefix="$", fixedrange=True,
+                   tickformat=",.2~f", tickfont=dict(size=11, color=MUTED)))
+    return fig
+
+
+def cd_portfolio_chart(r: dict, d: dict | None, log: bool, years) -> go.Figure:
+    pf = _window(r["portfolio"], years)
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.68, 0.32], vertical_spacing=0.05)
+    fig.add_trace(go.Scatter(x=pf.index, y=pf["Value"], name="Portfolio value", mode="lines",
+                             line=dict(color=CD_BLUE, width=2.4), hovertemplate="$%{y:,.0f}<extra>Value</extra>"), 1, 1)
+    fig.add_trace(go.Scatter(x=pf.index, y=pf["Invested"], name="Cash invested", mode="lines",
+                             line=dict(color=CD_ORANGE, width=2.2, shape="hv"), hovertemplate="$%{y:,.0f}<extra>Invested</extra>"), 1, 1)
+    if d is not None:
+        dv = _window(d["portfolio"]["Value"], years)
+        dv = dv[dv.index >= pf.index[0]] if len(pf) else dv
+        fig.add_trace(go.Scatter(x=dv.index, y=dv.values, name="Monthly DCA value", mode="lines",
+                                 line=dict(color="#94A3B8", width=1.6, dash="dash"),
+                                 hovertemplate="$%{y:,.0f}<extra>Monthly DCA</extra>"), 1, 1)
+    fig.add_trace(go.Scatter(x=pf.index, y=pf["Drawdown"], name="Portfolio drawdown", mode="lines", fill="tozeroy",
+                             line=dict(color=CD_RED, width=1.2), fillcolor="rgba(220,38,38,0.18)",
+                             hovertemplate="%{y:.1f}%<extra>Drawdown</extra>"), 2, 1)
+    fig.update_layout(
+        template="plotly_white", height=470, margin=dict(l=4, r=4, t=48, b=8), dragmode=False,
+        font=dict(family='-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif', size=12, color=INK),
+        legend=dict(orientation="h", yanchor="bottom", y=1.0, x=0, xanchor="left", font=dict(size=10.5),
+                    bgcolor="rgba(0,0,0,0)", itemsizing="constant"),
+        hovermode="x unified", paper_bgcolor="white", plot_bgcolor="white")
+    fig.update_xaxes(showgrid=False, tickfont=dict(size=11, color=MUTED), fixedrange=True)
+    fig.update_yaxes(gridcolor="#e6ebf1", tickfont=dict(size=11, color=MUTED), fixedrange=True)
+    fig.update_yaxes(type="log" if log else "linear", tickprefix="$", tickformat="~s", row=1, col=1)
+    fig.update_yaxes(ticksuffix="%", tickformat=".0f", row=2, col=1)
+    return fig
+
+
+def cd_trade_model(r: dict):
+    tr = r["trades"].sort_values("Date", ascending=False)
+    header = ["Date", "Type", "Prior ATH", "Trigger", "Buy price", "Drawdown", "Invested", "Shares", "Value today", "Gain"]
+    body = []
+    for _, t in tr.iterrows():
+        gf, gg = cell_style("Gain", t["Gain"])
+        df_, dg = cell_style(DD_LABEL, t["Drawdown"])
+        body.append([
+            {"t": t["Date"].strftime("%m/%d/%Y"), "fill": None, "fg": INK}, {"t": t["Type"], "fill": None, "fg": INK},
+            {"t": px_fmt(t["PriorATH"]), "fill": None, "fg": INK}, {"t": px_fmt(t["Trigger"]), "fill": None, "fg": INK},
+            {"t": px_fmt(t["Price"]), "fill": None, "fg": INK},
+            {"t": pct(t["Drawdown"]), "fill": df_, "fg": dg},
+            {"t": usd(t["Cash"]), "fill": None, "fg": INK}, {"t": f'{t["Shares"]:,.3f}', "fill": None, "fg": INK},
+            {"t": usd(t["ValueToday"]), "fill": None, "fg": INK},
+            {"t": pct(t["Gain"], True), "fill": gf, "fg": gg}])
+    gf, gg = cell_style("Gain", r["total_return"])
+    tot = [{"t": "Total", "fill": AVG_BG, "fg": NAVY}, {"t": f'{r["n_buys"]} buys', "fill": AVG_BG, "fg": NAVY}] + \
+          [{"t": "", "fill": AVG_BG, "fg": NAVY}] * 4 + \
+          [{"t": usd(r["invested"]), "fill": AVG_BG, "fg": NAVY}, {"t": f'{r["shares"]:,.3f}', "fill": AVG_BG, "fg": NAVY},
+           {"t": usd(r["value"]), "fill": AVG_BG, "fg": NAVY}, {"t": pct(r["total_return"], True), "fill": gf or AVG_BG, "fg": gg}]
+    return header, body, [tot]
+
+
+def cd_forward_model(fw: pd.DataFrame):
+    labs = [h[0] for h in cs.FWD_HORIZONS]
+    header = ["Date", "Buy price"] + labs
+    body = []
+    for _, t in fw.sort_values("Date", ascending=False).iterrows():
+        cells = [{"t": t["Date"].strftime("%m/%d/%Y"), "fill": None, "fg": INK}, {"t": px_fmt(t["Price"]), "fill": None, "fg": INK}]
+        for c in labs:
+            f, g = cell_style(c, t[c])
+            cells.append({"t": pct(t[c], True), "fill": f, "fg": g})
+        body.append(cells)
+    def trim(s):
+        s = s.dropna().sort_values()
+        return s.iloc[1:-1].mean() if len(s) >= 3 else np.nan
+    summ = []
+    for name, fn in (("Average", lambda s: s.dropna().mean() if s.notna().any() else np.nan),
+                     ("Trimmed Mean", trim),
+                     ("% Positive", lambda s: (s.dropna() > 0).mean() * 100 if s.notna().any() else np.nan)):
+        cells = [{"t": name, "fill": AVG_BG, "fg": NAVY}, {"t": "", "fill": AVG_BG, "fg": NAVY}]
+        for c in labs:
+            v = fn(fw[c])
+            if name == "% Positive":
+                cells.append({"t": "–" if pd.isna(v) else f"{v:.0f}%", "fill": AVG_BG, "fg": NAVY})
+            else:
+                f, g = cell_style(c, v)
+                cells.append({"t": pct(v, True), "fill": f or AVG_BG, "fg": g})
+        summ.append(cells)
+    return header, body, summ
+
+
+def render_crash_study():
+    st.session_state.setdefault("cd_preset", "TQQQ -30% ($2k)")
+    st.session_state.setdefault("cd_ticker", "TQQQ")
+    st.session_state.setdefault("cd_thr", 30)
+    st.session_state.setdefault("cd_amt", 2000)
+    st.markdown('<div class="pe-mode-note">Buy a fixed amount only on the first day a stock or ETF closes X% below its '
+                'running all-time-high close, then wait for a new all-time high before buying again. Never sell.</div>',
+                unsafe_allow_html=True)
+    with st.expander("⚙️ Study controls", expanded=True):
+        with st.container(key="cd_controls"):
+            st.pills("Quick presets", list(CD_PRESETS), selection_mode="single", key="cd_preset",
+                     on_change=_cd_apply_preset)
+            c1, c2 = st.columns([1, 1])
+            ticker = c1.text_input("Ticker", key="cd_ticker", on_change=_cd_clear_preset).upper().strip()
+            amount = c2.number_input("Buy amount per crash ($)", min_value=100, max_value=10_000_000, step=100,
+                                     key="cd_amt", on_change=_cd_clear_preset)
+            thr = st.slider("Drawdown threshold from all-time high (%)", 5, 80, key="cd_thr", on_change=_cd_clear_preset)
+            start_mode = st.radio("Start", ["Inception", "Custom date"], horizontal=True, key="cd_start_mode")
+            start = None
+            if start_mode == "Custom date":
+                start = pd.Timestamp(st.date_input("Start date", value=date(2010, 1, 1), min_value=date(1970, 1, 1),
+                                                   max_value=date.today(), key="cd_start_date"))
+            rule_key = st.selectbox("Re-arm rule", list(CD_RULES), format_func=lambda k: CD_RULES[k].replace("X", str(thr)),
+                                    key="cd_rule")
+    t1, t2 = st.columns([1, 2])
+    log_scale = t1.toggle("Log scale", value=True, key="cd_log")
+    win_label = t2.segmented_control("Chart window", list(CD_WINDOWS), default="All", key="cd_win",
+                                     label_visibility="collapsed") or "All"
+    if not re.fullmatch(r"[A-Z0-9.\-^=]{1,15}", ticker or ""):
+        st.error("That doesn't look like a ticker. Try something like TQQQ.")
+        return
+    try:
+        with st.spinner(f"Loading {ticker}…"):
+            prices = load_history(ticker)
+    except Exception:
+        st.error(f"Couldn't get price data for {ticker} right now. Check the symbol, or try again in a few minutes.")
+        return
+    if len(prices) < 60:
+        st.error("Not enough price history for this ticker.")
+        return
+    try:
+        r = cs.run_study(prices, thr, amount, start=start, rule=rule_key)
+    except ValueError:
+        st.error("The start date is after the last available price.")
+        return
+    through = prices.index[-1].strftime("%m/%d/%Y")
+    run_date = datetime.now(ZoneInfo("America/New_York")).strftime("%m/%d/%Y")
+    s = r["status"]
+    if r["trades"].empty:
+        trig = px_fmt(s["trigger"]) if s["trigger"] else f"after a new high above {px_fmt(s['rearm_above'])}"
+        st.info(f"{ticker} never closed {thr}% below its all-time high after {r['start']:%m/%d/%Y}, so there were no buys. "
+                f"Now {s['dd_now'] * 100:.1f}% from its high of {px_fmt(s['ath'])}; next trigger {trig}.")
+        return
+    d = cs.monthly_dca(prices, r["invested"], r["start"])
+    st.markdown(cd_kpi_html(r, ticker), unsafe_allow_html=True)
+    st.markdown(cd_compare_html(r, d), unsafe_allow_html=True)
+    yrs = CD_WINDOWS[win_label]
+    with st.container(key="cd_charts"):
+        ca, cb = st.columns(2)
+        with ca:
+            st.markdown(f'<b style="color:{NAVY}">{html.escape(ticker)} price, all-time high &amp; crash buys</b>', unsafe_allow_html=True)
+            st.plotly_chart(cd_price_chart(r, ticker, log_scale, yrs), width="stretch", config=PLOT_CFG)
+        with cb:
+            st.markdown(f'<b style="color:{NAVY}">Portfolio value vs. cash invested</b>', unsafe_allow_html=True)
+            st.plotly_chart(cd_portfolio_chart(r, d, log_scale, yrs), width="stretch", config=PLOT_CFG)
+    foot = (f"{APP_NAME}  |  {SOURCE}  |  Price returns on Close, split-adjusted, no dividends, no taxes or fees  |  "
+            f"Data through {through}, run {run_date}  |  {DISCLAIMER}")
+    ttl = f"{ticker} crash buys: −{thr}% from ATH, {usd(amount)} each"
+    h, b, sm = cd_trade_model(r)
+    st.markdown(build_html(h, b, sm, "Trade log (newest first)", foot), unsafe_allow_html=True)
+    log_df = r["trades"].rename(columns={"PriorATH": "Prior ATH", "Trigger": "Trigger Price", "Price": "Buy Price",
+                                         "Drawdown": "Drawdown %", "Cash": "Cash Invested", "Shares": "Shares Bought",
+                                         "ValueToday": "Value Today", "Gain": "Gain %"})
+    log_df["Date"] = log_df["Date"].dt.strftime("%Y-%m-%d")
+    st.download_button("Download trade log (CSV)", log_df.round(4).to_csv(index=False).encode(),
+                       f"ProbEdge_{ticker}_crash_buys_{thr}pct.csv", "text/csv", on_click="ignore")
+    fw = cs.forward_returns(prices, r["trades"])
+    fh, fb, fs = cd_forward_model(fw)
+    st.markdown(build_html(fh, fb, fs, f"Forward returns after each crash buy · {ttl}", foot), unsafe_allow_html=True)
+    st.caption("Swipe the tables sideways to see every column. – means that window hasn't finished yet. "
+               "Horizons: 1M=21, 3M=63, 6M=126, 1Y=252, 3Y=756, 5Y=1260 trading days. "
+               "The all-time high uses the full price history; with a custom start, a study that begins inside a crash "
+               "waits for a new high. Monthly DCA starts on the study's first trading day.")
+
+
+# ---------------------------------------------------------------- dispatch
+if mode == MODES[1]:
+    render_crash_study()
+else:
+    render_ma_study()
 
 st.markdown(f'<div style="text-align:center;color:{MUTED};font-size:12px;margin-top:1.5rem;">'
             f"{APP_NAME} · {DISCLAIMER}</div>", unsafe_allow_html=True)

@@ -1,21 +1,18 @@
 #!/usr/bin/env python3
-"""Check a deployed copy of the 50/200 SMA Cross Study.
+"""Check a deployed copy of Prob Edge (MA Cross Study + Crash Dip-Buy Study).
 
 Usage:
     python test_live.py https://<app>.streamlit.app        (Streamlit Community Cloud)
     python test_live.py http://localhost:8599              (local)
 
-1. Health: Streamlit Community Cloud serves the app inside an iframe under /~/+/,
-   and the bare /_stcore/health redirects (303) to a login page. So on *.streamlit.app
-   this checks <url>/~/+/_stcore/health; elsewhere it checks <url>/_stcore/health.
-   If the app is asleep, curl cannot press the wake button, so the result says so.
-2. End to end (needs Playwright + Chrome/Chromium): open the page at iPhone size,
-   look inside iframes for the app, keep TSLA, click "Generate Table", check the
-   results table has TSLA rows, and save a screenshot to
-   /workspace/sma-cross-app-test/live_tsla.png. If the sleeping page is shown, it
-   clicks "Yes, get this app back up!" once and waits.
+1. Health: on *.streamlit.app this checks <url>/~/+/_stcore/health (the bare path redirects to a login page);
+   elsewhere <url>/_stcore/health. A sleeping app is woken from the browser step.
+2. End to end (needs Playwright + Chrome/Chromium), at iPhone portrait 390x844 and landscape 844x390:
+   MA Cross Study (TSLA, Generate study -> table + PNG button), then Crash Dip-Buy Study (default TQQQ: KPIs, DCA
+   comparison, charts, trade log, CSV button, forward-returns table), then the QQQ -20% preset; verifies no Streamlit
+   exceptions/alerts and no sideways page overflow. Screenshots go to /workspace/sma-cross-app-test/.
 
-Exit code 0 = health ok and (if the browser ran) the TSLA table rendered.
+Exit code 0 = health ok and (if the browser ran) every check passed.
 """
 import os
 import re
@@ -74,72 +71,87 @@ def health(base: str) -> tuple[bool, str]:
 
 
 def browser_e2e(base: str) -> tuple[str, str]:
-    """Returns (status, detail); status is 'pass', 'fail' or 'skipped'."""
+    """Returns (status, detail). Runs MA Cross Study (TSLA) and Crash Dip-Buy Study (TQQQ, QQQ preset) at iPhone
+    portrait 390x844 and landscape 844x390, then checks for Streamlit exceptions and page-wide horizontal overflow."""
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
         return "skipped", "Playwright is not installed in this Python environment."
     os.makedirs(os.path.dirname(SCREENSHOT), exist_ok=True)
+    notes, failed = [], False
     with sync_playwright() as p:
         kwargs = {"headless": True, "args": ["--no-sandbox"]}
         if os.path.exists(CHROME):
             kwargs["executable_path"] = CHROME
         browser = p.chromium.launch(**kwargs)
-        page = browser.new_page(
-            viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True
-        )
         try:
-            page.goto(base, wait_until="load", timeout=120_000)
+            for vname, (w, h) in (("portrait", (390, 844)), ("landscape", (844, 390))):
+                page = browser.new_page(viewport={"width": w, "height": h}, device_scale_factor=2, is_mobile=True, has_touch=True)
+                try:
+                    page.goto(base, wait_until="load", timeout=120_000)
 
-            def find_app_frame(timeout_s: int):
-                """Return the frame (main page or iframe) that contains 'Generate Table'."""
-                end = time.time() + timeout_s
-                woke = False
-                while time.time() < end:
-                    for fr in page.frames:
-                        try:
-                            if fr.get_by_role("button", name=re.compile("generate table", re.I)).count() > 0:
-                                return fr
-                            wake = fr.get_by_role("button", name="Yes, get this app back up!")
-                            if not woke and wake.count() > 0:
-                                wake.first.click()
-                                woke = True
-                                print("  sleeping page found: clicked 'Yes, get this app back up!'")
-                        except Exception:  # noqa: BLE001
-                            pass
-                    page.wait_for_timeout(2000)
-                return None
+                    def find_app_frame(timeout_s: int):
+                        end = time.time() + timeout_s
+                        woke = False
+                        while time.time() < end:
+                            for fr in page.frames:
+                                try:
+                                    if fr.get_by_text("Crash Dip-Buy Study", exact=True).count() > 0:
+                                        return fr
+                                    wake = fr.get_by_role("button", name="Yes, get this app back up!")
+                                    if not woke and wake.count() > 0:
+                                        wake.first.click()
+                                        woke = True
+                                        print("  sleeping page found: clicked 'Yes, get this app back up!'")
+                                except Exception:  # noqa: BLE001
+                                    pass
+                            page.wait_for_timeout(2000)
+                        return None
 
-            app = find_app_frame(180)
-            if app is None:
-                page.screenshot(path=SCREENSHOT, full_page=True)
-                txt = " | ".join(f.url for f in page.frames)
-                return "fail", f"'Generate Table' not found in page or iframes. Frames: {txt[:300]}"
-
-            ticker = app.get_by_label("Ticker")
-            if ticker.input_value().strip().upper() != "TSLA":
-                ticker.fill("TSLA")
-            app.get_by_role("button", name=re.compile("generate table", re.I)).click()
-            # Streamlit strips class names from HTML, so match any <table>.
-            table = app.locator("table").first
-            table.wait_for(timeout=120_000)
-            rows = table.locator("tbody tr").all_inner_texts()
-            text = table.inner_text()
-            page.screenshot(path=SCREENSHOT, full_page=True)
-            alerts = app.locator('[data-testid="stAlert"]').all_inner_texts()
-            ok = len(rows) >= 2 and ("Golden" in text or "Death" in text)
-            where = "iframe" if app != page.main_frame else "main page"
-            detail = (f"{len(rows)} table rows (incl. Avg) in {where}; "
-                      f"first row: {rows[0].split() if rows else '-'}; alerts: {alerts}; download_btn={app.get_by_text('Download table as PNG').count()}")
-            return ("pass" if ok else "fail"), detail
+                    app = find_app_frame(180)
+                    if app is None:
+                        page.screenshot(path=SCREENSHOT, full_page=True)
+                        return "fail", "app not found in page or iframes: " + " | ".join(f.url for f in page.frames)[:300]
+                    # 1) MA Cross Study
+                    t = app.get_by_label("Ticker")
+                    if t.input_value().strip().upper() != "TSLA":
+                        t.fill("TSLA")
+                    app.get_by_role("button", name=re.compile("generate study", re.I)).click()
+                    app.locator("table").first.wait_for(timeout=120_000)
+                    ma_text = app.locator("table").first.inner_text()
+                    ma_ok = "Golden" in ma_text or "Death" in ma_text
+                    app.get_by_text("Download table as PNG").first.wait_for(timeout=60_000)
+                    png_btn = app.get_by_text("Download table as PNG").count()
+                    # 2) Crash Dip-Buy Study (default TQQQ)
+                    app.get_by_text("Crash Dip-Buy Study", exact=True).first.click()
+                    app.get_by_text("Total invested").first.wait_for(timeout=120_000)
+                    page.wait_for_timeout(3000)
+                    body = app.locator("body").inner_text()
+                    cd_ok = all(k in body for k in ("TOTAL INVESTED", "NEXT BUY TRIGGER", "Crash-Only vs. Monthly DCA",
+                                                    "Trade log", "Forward returns after each crash buy", "Trimmed Mean"))
+                    csv_btn = app.get_by_text("Download trade log (CSV)").count()
+                    charts = app.locator(".js-plotly-plot").count()
+                    # 3) preset: QQQ -20% -> 5 buys expected as of the 2026-12 data (just report the count)
+                    app.get_by_text("QQQ -20% ($2k)", exact=True).first.click()
+                    page.wait_for_timeout(6000)
+                    body2 = app.locator("body").inner_text()
+                    m = re.search(r"TOTAL BUYS\s+(\d+)", body2)
+                    exc = app.locator('[data-testid="stException"]').count()
+                    alerts = app.locator('[data-testid="stAlert"]').all_inner_texts()
+                    overflow = app.evaluate("() => document.documentElement.scrollWidth - document.documentElement.clientWidth")
+                    shot = SCREENSHOT.replace(".png", f"_{vname}.png")
+                    page.screenshot(path=shot)
+                    ok = ma_ok and cd_ok and csv_btn and charts >= 2 and exc == 0 and not alerts and overflow <= 2
+                    failed = failed or not ok
+                    notes.append(f"{vname}: MA table ok={ma_ok} png_btn={png_btn}; crash ok={cd_ok} csv_btn={csv_btn} plotly_charts={charts}; "
+                                 f"QQQ-20% preset buys={m.group(1) if m else '?'}; exceptions={exc} alerts={alerts} x-overflow={overflow}px")
+                finally:
+                    page.close()
         except Exception as e:  # noqa: BLE001
-            try:
-                page.screenshot(path=SCREENSHOT, full_page=True)
-            except Exception:  # noqa: BLE001
-                pass
-            return "fail", f"{type(e).__name__}: {str(e)[:300]}"
+            return "fail", f"{type(e).__name__}: {str(e)[:300]} | " + " || ".join(notes)
         finally:
             browser.close()
+    return ("fail" if failed else "pass"), " || ".join(notes)
 
 
 def main() -> int:
@@ -156,7 +168,7 @@ def main() -> int:
         print("  Continuing with the browser check (it can click the wake button if the app is asleep).")
 
     status, detail = browser_e2e(base)
-    print(f"{status.upper()} browser TSLA check: {detail}")
+    print(f"{status.upper()} browser check (portrait + landscape): {detail}")
     if status != "skipped":
         print(f"Screenshot: {SCREENSHOT}")
     if status == "skipped":

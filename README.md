@@ -17,6 +17,32 @@ Logo: add `assets/logo.png` and it becomes the header logo and the browser-tab f
 
 Data: Yahoo Finance via `yfinance` (cached 1 day). Research only, not investment advice. No trading.
 
+## Crash Dip-Buy Study (second mode, top selector)
+Rule from the CharlieWu1906 TQQQ post: buy a fixed $ amount ONLY on the first trading day the Close is down X% from
+the running all-time-high Close, then require a NEW all-time high before the next buy; hold forever, never sell.
+Controls: ticker (any), presets (TQQQ -30%, QQQ -20%, QQQ -30%, SOXL -30%, each $2k), threshold 5-80%, buy amount,
+start (inception or custom date), re-arm rule ("New All-Time High (post rule)" or "Every -X% step from last buy").
+Outputs: KPI cards (invested, value, multiple, XIRR, buys, max portfolio drawdown + date, drawdown from ATH now,
+exact next trigger price), Crash-Only vs Monthly DCA (same total capital), Plotly price/ATH/buy chart and portfolio
+vs. cash-invested chart with drawdown pane (log/linear, 1Y-All window), trade log with CSV download, and Bilello-style
+forward returns (1M/3M/6M/1Y/3Y/5Y) with Average, Trimmed Mean and % Positive. Price returns on Close, no dividends.
+Logic lives in crash_study.py (no Streamlit); python test_crash.py runs unit checks plus live backtests.
+
+## Phone / tablet
+Mobile CSS: 44px touch targets, 16px inputs (no iOS zoom), 2-column KPI grid in portrait, compact 4-column KPIs
+with the two charts side by side in landscape, safe-area padding, charts never trap vertical scroll
+(scrollZoom off, drag off), wide tables scroll sideways. Controls sit in an expander at the top (no sidebar).
+
+## Save as an app icon
+- iPhone/iPad (Safari): open the URL, tap Share, "Add to Home Screen", name it Prob Edge, Add. Opens full screen.
+- Mac (Chrome/Edge): open the URL, menu > "Cast, save and share" > "Install page as app" (Edge: Apps > Install this site as an app).
+- Mac (Safari 17+): File > "Add to Dock".
+- Windows (Chrome/Edge): open the URL, click the install icon in the address bar (or menu > "Install Prob Edge").
+Streamlit Community Cloud can't set a custom home-screen icon; the icon is the page favicon (assets/logo.png) or a screenshot of the page.
+
+## Tests
+python test_crash.py (logic) | python test_live.py <url> (health + browser, portrait 390x844 and landscape 844x390)
+
 ## Run locally
 ```bash
 pip install -r requirements.txt
