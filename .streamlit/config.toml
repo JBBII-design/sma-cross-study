@@ -11,6 +11,7 @@ toolbarMode = "minimal"
 showErrorDetails = false
 
 [server]
+enableStaticServing = true
 headless = true
 runOnSave = false
 
