@@ -22,7 +22,12 @@ import yfinance as yf
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
+import importlib
 import crash_study as cs
+
+# Streamlit Cloud can rerun an updated app.py while keeping an older imported module in memory;
+# reload so new helper functions are always available.
+cs = importlib.reload(cs)
 import crash_timed_ui as ctu
 import branding
 
