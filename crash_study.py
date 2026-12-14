@@ -331,3 +331,78 @@ def buy_and_hold(prices: pd.Series, capital: float) -> dict:
             "total_return": (tot - 1.0) * 100.0,
             "cagr": ((tot ** (1 / yrs) - 1) * 100.0) if yrs >= 1 else float("nan"),
             "max_dd": mdd * 100.0, "max_dd_date": mdd_date, "series": val}
+
+
+def ma_cross_strategy(prices: pd.Series, bull: pd.Series, bear: pd.Series, capital: float) -> dict:
+    """Long/cash MA-cross strategy on the window `prices`.
+
+    bull/bear are boolean Series (same index as the FULL price history) marking bullish/bearish crosses, computed with
+    the moving averages from the full history. Trades execute at the close of the cross day.
+    Start: if the bullish side is already in force at the window start (last cross before it was bullish), the strategy
+    starts invested; otherwise it starts in cash. Cash earns nothing. Returns a dict shaped like simulate() output so the
+    same comparison table and equity chart can be reused.
+    """
+    p = prices.astype(float).dropna()
+    idx = p.index
+    n = len(idx)
+    b = bull.reindex(idx).fillna(False).astype(bool).values
+    s = bear.reindex(idx).fillna(False).astype(bool).values
+    # state before the window: last cross strictly before idx[0]
+    before_b = bull[bull.index < idx[0]]
+    before_s = bear[bear.index < idx[0]]
+    last_b = before_b[before_b].index.max() if before_b.any() else None
+    last_s = before_s[before_s].index.max() if before_s.any() else None
+    invested_state = last_b is not None and (last_s is None or last_b > last_s)
+    cash = 0.0 if invested_state else float(capital)
+    shares = float(capital) / float(p.iloc[0]) if invested_state else 0.0
+    equity = np.zeros(n)
+    in_mkt = np.zeros(n, dtype=bool)
+    trades = []
+    entry = {"date": idx[0], "price": float(p.iloc[0]), "i": 0} if invested_state else None
+    for i in range(n):
+        c = float(p.iloc[i])
+        # a cross on the first day of the window is acted on at that close
+        if b[i] and shares == 0.0:
+            shares = cash / c
+            cash = 0.0
+            entry = {"date": idx[i], "price": c, "i": i}
+        elif s[i] and shares > 0.0:
+            cash = shares * c
+            trades.append((entry, idx[i], c, "Closed"))
+            shares = 0.0
+            entry = None
+        equity[i] = cash + shares * c
+        in_mkt[i] = shares > 0
+    if shares > 0.0 and entry is not None:
+        trades.append((entry, pd.NaT, np.nan, "Open"))
+    rows = []
+    for e, sd, sp, status in trades:
+        exit_p = sp if status == "Closed" else float(p.iloc[-1])
+        rows.append({"BuyDate": e["date"], "BuyPrice": e["price"], "SellDate": sd, "SellPrice": sp, "Status": status,
+                     "Return": (exit_p / e["price"] - 1.0) * 100.0})
+    tr = pd.DataFrame(rows, columns=["BuyDate", "BuyPrice", "SellDate", "SellPrice", "Status", "Return"])
+    eq = pd.Series(equity, index=idx)
+    value = float(eq.iloc[-1])
+    mdd, mdd_date = max_drawdown(eq[eq > 0])
+    yrs = max((idx[-1] - idx[0]).days / 365.25, 1e-9)
+    tot = value / float(capital)
+    rets = tr["Return"] if len(tr) else pd.Series(dtype=float)
+    return {"prices": p, "equity": eq, "trades": tr, "timed": False, "rule": RULE_ATH,
+            "start": idx[0], "end": idx[-1], "started_invested": invested_state,
+            "invested": float(capital), "value": value, "pnl": value - float(capital),
+            "total_return": (tot - 1.0) * 100.0,
+            "cagr": ((tot ** (1.0 / yrs) - 1.0) * 100.0) if tot > 0 and yrs >= 1 else float("nan"),
+            "max_dd": mdd * 100.0, "max_dd_date": mdd_date, "time_in_mkt": float(in_mkt.mean() * 100.0),
+            "n_trades": len(tr), "n_closed": int((tr["Status"] == "Closed").sum()) if len(tr) else 0,
+            "n_open": int((tr["Status"] == "Open").sum()) if len(tr) else 0,
+            "win_rate": float((rets > 0).mean() * 100.0) if len(rets) else float("nan"),
+            "in_market_now": bool(in_mkt[-1])}
+
+
+def cross_flags(prices: pd.Series, fast: pd.Series | None, slow: pd.Series, kind: str):
+    """(bull, bear) boolean Series using the same rule as the MA Cross Study."""
+    upper = prices if kind == "price" else fast
+    valid = upper.notna() & slow.notna() & upper.shift(1).notna() & slow.shift(1).notna()
+    bull = valid & (upper > slow) & (upper.shift(1) <= slow.shift(1))
+    bear = valid & (upper < slow) & (upper.shift(1) >= slow.shift(1))
+    return bull, bear
