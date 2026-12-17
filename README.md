@@ -1,9 +1,12 @@
 # Prob Edge
 
 Personal research tool (Streamlit), formerly "SMA Cross Study". Pick a ticker, a signal, a direction
-(both / bullish / bearish) and how many recent signals to show ("All" by default).
+(Both / Above / Below) and how many recent signals to show ("All" by default). Direction labels follow the
+signal: a 50/200 cross says "50-day SMA crosses above the 200-day SMA (golden)", and a price cross says
+"price crosses above the 50-day SMA".
 
-Signals: 50/200 SMA (default), 20/50 SMA, 50/150-day SMA (≈10/30-week), Price crossing 200-day SMA, 12/26 EMA.
+Signals: 50/200 SMA (default), Price crossing 50-day SMA, Price crossing 200-day SMA, 20/50 SMA,
+50/150-day SMA (≈10/30-week), 12/26 EMA.
 
 Output: a Signal Stats card (signals, win rate and median at 90d and 1Y, average and trimmed average at 1Y,
 best/worst signal by 1Y, average max drawdown, days since last signal), an interactive Plotly price chart
@@ -41,7 +44,7 @@ with the two charts side by side in landscape, safe-area padding, charts never t
 Streamlit Community Cloud can't set a custom home-screen icon; the icon is the page favicon (assets/logo.png) or a screenshot of the page.
 
 ## Tests
-python test_crash.py (logic) | python test_live.py <url> (health + browser, portrait 390x844 and landscape 844x390)
+python test_crash.py (crash logic) | python test_ma_dca.py (MA vs DCA) | python test_signal_types.py (50/200, price vs 50 SMA, price vs 200 SMA on TSLA and QQQ) | python test_live.py <url> (health + browser)
 
 ## Run locally
 ```bash

@@ -50,23 +50,56 @@ APP_NAME = "Prob Edge"
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 LOGO_PATH = os.path.join(APP_DIR, "assets", "logo.png")   # drop Joseph's logo here later
 
-# Signals: kind "cross" = fast MA crosses slow MA; "price" = price crosses the slow MA.
+# Signals: kind "cross" = fast MA crosses slow MA; "price" = close crosses the slow MA.
+# The first three are the MA Cross Study defaults: 50/200, price vs 50, price vs 200.
 SIGNALS = {
     "50/200 SMA": {"kind": "cross", "fast": ("sma", 50), "slow": ("sma", 200),
                    "fast_name": "50-day SMA", "slow_name": "200-day SMA", "bull": "Golden", "bear": "Death"},
+    "Price crossing 50-day SMA": {"kind": "price", "fast": None, "slow": ("sma", 50),
+                  "fast_name": None, "slow_name": "50-day SMA", "bull": "Cross Up", "bear": "Cross Down"},
+    "Price crossing 200-day SMA": {"kind": "price", "fast": None, "slow": ("sma", 200),
+                  "fast_name": None, "slow_name": "200-day SMA", "bull": "Cross Up", "bear": "Cross Down"},
     "20/50 SMA": {"kind": "cross", "fast": ("sma", 20), "slow": ("sma", 50),
                   "fast_name": "20-day SMA", "slow_name": "50-day SMA", "bull": "Golden", "bear": "Death"},
     "50/150-day SMA (≈10/30-week)": {"kind": "cross", "fast": ("sma", 50), "slow": ("sma", 150),
                   "fast_name": "50-day SMA (≈10-week)", "slow_name": "150-day SMA (≈30-week)",
                   "bull": "Golden", "bear": "Death"},
-    "Price crossing 200-day SMA": {"kind": "price", "fast": None, "slow": ("sma", 200),
-                  "fast_name": None, "slow_name": "200-day SMA", "bull": "Cross Up", "bear": "Cross Down"},
     "12/26 EMA": {"kind": "cross", "fast": ("ema", 12), "slow": ("ema", 26),
                   "fast_name": "12-day EMA", "slow_name": "26-day EMA", "bull": "Bull cross", "bear": "Bear cross"},
 }
 SIGNAL_OPTIONS = list(SIGNALS)
 LEGEND_NAMES = {"50-day SMA (≈10-week)": "50-day SMA", "150-day SMA (≈30-week)": "150-day SMA"}
+# Direction menu values. "above"/"below" map onto the golden/death cross flags.
+DIRECTION_OPTIONS = ["both", "above", "below"]
+DIRECTION_TO_CROSS = {"both": "both", "above": "golden", "below": "death"}
 DISCLAIMER = "Research only, not investment advice."
+
+
+def direction_labels(signal: str) -> dict[str, str]:
+    """Both / Above / Below labels written for this signal."""
+    cfg = SIGNALS[signal]
+    if cfg["kind"] == "price":
+        line = cfg["slow_name"]
+        return {
+            "both": "Both",
+            "above": f"Above — price crosses above the {line}",
+            "below": f"Below — price crosses below the {line}",
+        }
+    fast, slow = cfg["fast_name"], cfg["slow_name"]
+    above_tag = " (golden)" if cfg["bull"] == "Golden" else ""
+    below_tag = " (death)" if cfg["bear"] == "Death" else ""
+    return {
+        "both": "Both",
+        "above": f"Above — {fast} crosses above the {slow}{above_tag}",
+        "below": f"Below — {fast} crosses below the {slow}{below_tag}",
+    }
+
+
+def format_direction(choice: str) -> str:
+    """Selectbox labels follow the Signal widget, which is already in session state."""
+    signal = st.session_state.get("ma_signal", SIGNAL_OPTIONS[0])
+    return direction_labels(signal).get(choice, str(choice))
+
 
 HAS_LOGO = os.path.isfile(LOGO_PATH)
 st.set_page_config(page_title=APP_NAME, page_icon=LOGO_PATH if HAS_LOGO else "📈", layout="centered",
@@ -94,6 +127,9 @@ html, body, [class*="css"] {{font-family:-apple-system,BlinkMacSystemFont,"Segoe
 .sma-hero h1 {{color:#fff;font-size:1.65rem;margin:0;padding:0;font-weight:800;letter-spacing:-0.3px;}}
 .sma-hero p {{color:#d6e4f5;margin:4px 0 0 0;font-size:0.9rem;}}
 div[data-testid="stForm"] {{border:1px solid {GRID};border-radius:10px;padding:12px 14px;background:{ALT_BG};}}
+.st-key-ma_controls {{border:1px solid {GRID} !important;border-radius:10px !important;
+  padding:12px 14px 6px !important;background:{ALT_BG} !important;}}
+.st-key-ma_generate, .st-key-ma_controls .stButton, .st-key-ma_controls .stButton button {{width:100% !important;}}
 .stButton button, .stDownloadButton button, div[data-testid="stFormSubmitButton"] button {{
   background:{BLUE};color:#fff;border:0;border-radius:8px;font-weight:700;width:100%;}}
 .stButton button:hover, .stDownloadButton button:hover, div[data-testid="stFormSubmitButton"] button:hover
@@ -115,7 +151,7 @@ div[data-testid="stForm"] {{border:1px solid {GRID};border-radius:10px;padding:1
 <p>Moving-average signal study &amp; crash dip-buy study: what happened next</p></div></div>
 """, unsafe_allow_html=True)
 
-st.markdown("<style>" + '\n/* ---------- Prob Edge: mobile / touch / landscape layer ---------- */\n.sma-hero.pe-brand{flex-direction:column;justify-content:center;text-align:center;gap:10px;padding:18px 20px 16px;}\n.sma-hero.pe-brand img.pe-logo{width:min(230px,62vw);height:auto!important;border-radius:14px;\n  box-shadow:0 6px 22px rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.35);display:block;}\n\n.block-container{padding-left:max(1rem,env(safe-area-inset-left))!important;padding-right:max(1rem,env(safe-area-inset-right))!important;}\ninput,textarea,select,[data-baseweb="select"] input{font-size:16px!important;}\ndiv[data-baseweb="input"],div[data-baseweb="base-input"],div[data-baseweb="select"]>div{min-height:44px;}\n.stButton button,.stDownloadButton button,div[data-testid="stFormSubmitButton"] button{min-height:44px;}\nbutton[data-testid^="stBaseButton-pills"],button[data-testid^="stBaseButton-segmented"]{min-height:44px;font-size:15px;}\n[data-testid="stExpander"] summary{min-height:44px;}\ndiv[data-testid="stSlider"] [role="slider"]{width:22px;height:22px;}\ndiv[data-testid="stSegmentedControl"] button{min-height:44px;font-weight:700;}\niframe[title="st.iframe"], div[data-testid="stElementContainer"]:has(iframe[title="st.iframe"]){display:none!important;height:0!important;}\n.pe-mode-note{color:#6b7a8a;font-size:12.5px;margin:2px 0 8px;}\n.pe-tile .v.pos{color:#14663a;} .pe-tile .v.neg{color:#a02323;}\n.cd-grid{display:grid;grid-template-columns:repeat(4,1fr);}\n.cd-flag{display:inline-block;font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:9px;letter-spacing:.3px;}\n.cd-flag.on{background:#cdeedb;color:#14663a;} .cd-flag.off{background:#fde9c8;color:#8a5a00;}\n.cd-cmp{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;}\n.cd-cmp th{background:#1f5fa8;color:#fff;text-align:right;padding:8px 10px;font-weight:700;}\n.cd-cmp th:first-child,.cd-cmp td:first-child{text-align:left;}\n.cd-cmp td{padding:7px 10px;text-align:right;border-bottom:1px solid #d5dde6;}\n.cd-cmp tr:nth-child(even) td{background:#f3f6fa;}\n.cd-cmp td.win{font-weight:800;color:#14663a;}\n.pe-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;}\n.st-key-cd_charts [data-testid="stHorizontalBlock"]{flex-direction:column;gap:.6rem;}\n.st-key-cd_charts [data-testid="stColumn"]{width:100%!important;min-width:100%!important;flex:1 1 100%!important;}\n@media (max-width:768px){\n  .block-container{padding-top:max(.6rem,env(safe-area-inset-top))!important;padding-bottom:1.5rem!important;\n    padding-left:max(.7rem,env(safe-area-inset-left))!important;padding-right:max(.7rem,env(safe-area-inset-right))!important;}\n  .sma-hero{padding:10px 12px;margin-bottom:8px;gap:10px;border-radius:9px;}\n  .sma-hero h1{font-size:1.3rem;} .sma-hero p{font-size:.78rem;margin-top:2px;}\n  .sma-hero img{height:34px!important;}\n  .sma-hero.pe-brand img.pe-logo{height:auto!important;width:min(170px,48vw);}\n  .sma-hero.pe-brand{padding:12px 12px 10px;gap:8px;}\n  .pe-grid,.cd-grid{grid-template-columns:repeat(2,1fr);}\n  .pe-tile{padding:9px 10px;} .pe-tile .v{font-size:20px;} .pe-tile .k{font-size:10.5px;}\n  /* keep paired form controls side by side on a phone instead of one tall stack */\n  div[data-testid="stForm"] div[data-testid="stHorizontalBlock"],\n  .st-key-cd_controls div[data-testid="stHorizontalBlock"],\n  .st-key-ma_dca_controls div[data-testid="stHorizontalBlock"]{flex-wrap:wrap;gap:.5rem;}\n  div[data-testid="stForm"] [data-testid="stColumn"],\n  .st-key-cd_controls [data-testid="stColumn"],\n  .st-key-ma_dca_controls [data-testid="stColumn"]{min-width:calc(50% - .5rem)!important;flex:1 1 calc(50% - .5rem)!important;width:auto!important;}\n  .cd-cmp{font-size:13px;} .cd-cmp th,.cd-cmp td{padding:6px 7px;}\n}\n@media (max-width:420px){ .pe-tile .v{font-size:18px;} .pe-tile .s{font-size:10.5px;} }\n/* landscape phone (iPhone 844x390 / 932x430 and similar): compact, charts side by side */\n@media (orientation:landscape) and (max-height:500px), (min-width:640px) and (max-width:932px) and (max-height:500px){\n  .block-container{max-width:none!important;padding-top:.4rem!important;padding-bottom:1rem!important;\n    padding-left:max(.9rem,env(safe-area-inset-left))!important;padding-right:max(.9rem,env(safe-area-inset-right))!important;}\n  .sma-hero{padding:6px 12px;margin-bottom:6px;} .sma-hero h1{font-size:1.05rem;} .sma-hero p{display:none;}\n  .sma-hero img{height:28px!important;}\n  .sma-hero.pe-brand{flex-direction:row;gap:14px;padding:6px 14px;text-align:left;}\n  .sma-hero.pe-brand img.pe-logo{height:auto!important;width:64px;border-radius:8px;}\n  .sma-hero.pe-brand p{display:block;}\n  .pe-grid,.cd-grid{grid-template-columns:repeat(4,1fr);}\n  .pe-tile{padding:7px 9px;} .pe-tile .v{font-size:17px;} .pe-tile .k{font-size:10px;} .pe-tile .s{font-size:10px;}\n  .st-key-cd_charts [data-testid="stHorizontalBlock"]{flex-direction:row;}\n  .st-key-cd_controls{display:grid!important;grid-template-columns:1fr 1fr;column-gap:1rem;row-gap:.4rem;}\n  .st-key-cd_controls>div{min-width:0;}\n  .st-key-cd_preset,.st-key-cd_controls>[data-testid="stHorizontalBlock"]{grid-column:1/-1;}\n  .st-key-cd_charts [data-testid="stColumn"]{width:calc(50% - .3rem)!important;min-width:0!important;flex:1 1 0!important;}\n}\n' + "</style>", unsafe_allow_html=True)
+st.markdown("<style>" + '\n/* ---------- Prob Edge: mobile / touch / landscape layer ---------- */\n.sma-hero.pe-brand{flex-direction:column;justify-content:center;text-align:center;gap:10px;padding:18px 20px 16px;}\n.sma-hero.pe-brand img.pe-logo{width:min(230px,62vw);height:auto!important;border-radius:14px;\n  box-shadow:0 6px 22px rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.35);display:block;}\n\n.block-container{padding-left:max(1rem,env(safe-area-inset-left))!important;padding-right:max(1rem,env(safe-area-inset-right))!important;}\ninput,textarea,select,[data-baseweb="select"] input{font-size:16px!important;}\ndiv[data-baseweb="input"],div[data-baseweb="base-input"],div[data-baseweb="select"]>div{min-height:44px;}\n.stButton button,.stDownloadButton button,div[data-testid="stFormSubmitButton"] button{min-height:44px;}\nbutton[data-testid^="stBaseButton-pills"],button[data-testid^="stBaseButton-segmented"]{min-height:44px;font-size:15px;}\n[data-testid="stExpander"] summary{min-height:44px;}\ndiv[data-testid="stSlider"] [role="slider"]{width:22px;height:22px;}\ndiv[data-testid="stSegmentedControl"] button{min-height:44px;font-weight:700;}\niframe[title="st.iframe"], div[data-testid="stElementContainer"]:has(iframe[title="st.iframe"]){display:none!important;height:0!important;}\n.pe-mode-note{color:#6b7a8a;font-size:12.5px;margin:2px 0 8px;}\n.pe-tile .v.pos{color:#14663a;} .pe-tile .v.neg{color:#a02323;}\n.cd-grid{display:grid;grid-template-columns:repeat(4,1fr);}\n.cd-flag{display:inline-block;font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:9px;letter-spacing:.3px;}\n.cd-flag.on{background:#cdeedb;color:#14663a;} .cd-flag.off{background:#fde9c8;color:#8a5a00;}\n.cd-cmp{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;}\n.cd-cmp th{background:#1f5fa8;color:#fff;text-align:right;padding:8px 10px;font-weight:700;}\n.cd-cmp th:first-child,.cd-cmp td:first-child{text-align:left;}\n.cd-cmp td{padding:7px 10px;text-align:right;border-bottom:1px solid #d5dde6;}\n.cd-cmp tr:nth-child(even) td{background:#f3f6fa;}\n.cd-cmp td.win{font-weight:800;color:#14663a;}\n.pe-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;}\n.st-key-cd_charts [data-testid="stHorizontalBlock"]{flex-direction:column;gap:.6rem;}\n.st-key-cd_charts [data-testid="stColumn"]{width:100%!important;min-width:100%!important;flex:1 1 100%!important;}\n@media (max-width:768px){\n  .block-container{padding-top:max(.6rem,env(safe-area-inset-top))!important;padding-bottom:1.5rem!important;\n    padding-left:max(.7rem,env(safe-area-inset-left))!important;padding-right:max(.7rem,env(safe-area-inset-right))!important;}\n  .sma-hero{padding:10px 12px;margin-bottom:8px;gap:10px;border-radius:9px;}\n  .sma-hero h1{font-size:1.3rem;} .sma-hero p{font-size:.78rem;margin-top:2px;}\n  .sma-hero img{height:34px!important;}\n  .sma-hero.pe-brand img.pe-logo{height:auto!important;width:min(170px,48vw);}\n  .sma-hero.pe-brand{padding:12px 12px 10px;gap:8px;}\n  .pe-grid,.cd-grid{grid-template-columns:repeat(2,1fr);}\n  .pe-tile{padding:9px 10px;} .pe-tile .v{font-size:20px;} .pe-tile .k{font-size:10.5px;}\n  /* keep paired form controls side by side on a phone instead of one tall stack */\n  div[data-testid="stForm"] div[data-testid="stHorizontalBlock"],\n  .st-key-ma_controls div[data-testid="stHorizontalBlock"],\n  .st-key-cd_controls div[data-testid="stHorizontalBlock"],\n  .st-key-ma_dca_controls div[data-testid="stHorizontalBlock"]{flex-wrap:wrap;gap:.5rem;}\n  div[data-testid="stForm"] [data-testid="stColumn"],\n  .st-key-ma_controls [data-testid="stColumn"],\n  .st-key-cd_controls [data-testid="stColumn"],\n  .st-key-ma_dca_controls [data-testid="stColumn"]{min-width:calc(50% - .5rem)!important;flex:1 1 calc(50% - .5rem)!important;width:auto!important;}\n  .cd-cmp{font-size:13px;} .cd-cmp th,.cd-cmp td{padding:6px 7px;}\n}\n@media (max-width:420px){ .pe-tile .v{font-size:18px;} .pe-tile .s{font-size:10.5px;} }\n/* landscape phone (iPhone 844x390 / 932x430 and similar): compact, charts side by side */\n@media (orientation:landscape) and (max-height:500px), (min-width:640px) and (max-width:932px) and (max-height:500px){\n  .block-container{max-width:none!important;padding-top:.4rem!important;padding-bottom:1rem!important;\n    padding-left:max(.9rem,env(safe-area-inset-left))!important;padding-right:max(.9rem,env(safe-area-inset-right))!important;}\n  .sma-hero{padding:6px 12px;margin-bottom:6px;} .sma-hero h1{font-size:1.05rem;} .sma-hero p{display:none;}\n  .sma-hero img{height:28px!important;}\n  .sma-hero.pe-brand{flex-direction:row;gap:14px;padding:6px 14px;text-align:left;}\n  .sma-hero.pe-brand img.pe-logo{height:auto!important;width:64px;border-radius:8px;}\n  .sma-hero.pe-brand p{display:block;}\n  .pe-grid,.cd-grid{grid-template-columns:repeat(4,1fr);}\n  .pe-tile{padding:7px 9px;} .pe-tile .v{font-size:17px;} .pe-tile .k{font-size:10px;} .pe-tile .s{font-size:10px;}\n  .st-key-cd_charts [data-testid="stHorizontalBlock"]{flex-direction:row;}\n  .st-key-cd_controls{display:grid!important;grid-template-columns:1fr 1fr;column-gap:1rem;row-gap:.4rem;}\n  .st-key-cd_controls>div{min-width:0;}\n  .st-key-cd_preset,.st-key-cd_controls>[data-testid="stHorizontalBlock"]{grid-column:1/-1;}\n  .st-key-cd_charts [data-testid="stColumn"]{width:calc(50% - .3rem)!important;min-width:0!important;flex:1 1 0!important;}\n}\n' + "</style>", unsafe_allow_html=True)
 
 branding.inject_icons()
 
@@ -153,14 +189,15 @@ def signal_lines(prices: pd.Series, signal: str):
 
 
 def compute_events(prices: pd.Series, cross_type: str, top_n, signal: str = "50/200 SMA") -> pd.DataFrame:
-    """Most recent bullish/bearish signals (golden/death style) with forward returns and max drawdown.
-    top_n=None shows every signal found. Signal logic: the fast line (or price) crosses the slow line."""
+    """Most recent bullish/bearish signals with forward returns and max drawdown.
+
+    top_n=None shows every signal found. cross_type is "both", "golden" (above), or "death" (below).
+    The fast line, or the close when the signal is a price cross, crosses the slow line.
+    Flags come from crash_study.cross_flags so the table and the DCA view share one rule.
+    """
     cfg = SIGNALS[signal]
     fast, slow = signal_lines(prices, signal)
-    upper = prices if cfg["kind"] == "price" else fast
-    valid = upper.notna() & slow.notna() & upper.shift(1).notna() & slow.shift(1).notna()
-    bull = valid & (upper > slow) & (upper.shift(1) <= slow.shift(1))
-    bear = valid & (upper < slow) & (upper.shift(1) >= slow.shift(1))
+    bull, bear = cs.cross_flags(prices, fast, slow, cfg["kind"])
     dates, types = [], []
     if cross_type in ("golden", "both"):
         dates += list(bull.index[bull]); types += [cfg["bull"]] * int(bull.sum())
@@ -471,16 +508,21 @@ def build_chart(prices: pd.Series, res: pd.DataFrame, signal: str, ticker: str, 
 
 # ---------------------------------------------------------------- controls
 def render_ma_study():
-    with st.form("controls", border=True):
+    # Not a form: the Signal choice has to rerun so Direction labels can name that signal.
+    with st.container(border=True, key="ma_controls"):
         c1, c2 = st.columns([1, 2])
         ticker = c1.text_input("Ticker", value="TSLA").upper().strip()
-        signal = c2.selectbox("Signal", SIGNAL_OPTIONS, index=0)
-        c3, c4 = st.columns([1, 1])
-        cross_type = c3.selectbox("Direction", ["both", "bullish", "bearish"],
-                                  format_func=lambda v: {"both": "Both", "bullish": "Bullish (golden / cross up)",
-                                                         "bearish": "Bearish (death / cross down)"}[v])
+        signal = c2.selectbox(
+            "Signal", SIGNAL_OPTIONS, index=0, key="ma_signal",
+            help="50/200 SMA is the 50-day average crossing the 200-day average. "
+                 "Price crossing an SMA is the daily close crossing that average.")
+        labels = direction_labels(signal)
+        c3, c4 = st.columns([1.45, 1])
+        cross_type = c3.selectbox(
+            "Direction", DIRECTION_OPTIONS, format_func=format_direction, key="ma_direction",
+            help=f"{labels['above']}. {labels['below']}.")
         events_choice = c4.selectbox("Signals shown (most recent)", EVENT_OPTIONS, index=0)
-        submitted = st.form_submit_button("Generate study")
+        submitted = st.button("Generate study", key="ma_generate")
     t1, t2 = st.columns(2)
     trimmed = t1.toggle("Show Trimmed Average rows", value=True,
                         help="Drops the highest and lowest value in each horizon before averaging.")
@@ -503,8 +545,7 @@ def render_ma_study():
                     if len(prices) < 250:
                         st.error("Not enough historical data for this ticker.")
                     else:
-                        direction = {"both": "both", "bullish": "golden", "bearish": "death"}[cross_type]
-                        res = compute_events(prices, direction, top_n, signal)
+                        res = compute_events(prices, DIRECTION_TO_CROSS[cross_type], top_n, signal)
                         if res.empty:
                             st.warning("No crosses found.")
                         else:
@@ -518,7 +559,7 @@ def render_ma_study():
     r = st.session_state.get("result")
     if r:
         sig = r["signal"]
-        dir_txt = {"both": "", "bullish": " · Bullish only", "bearish": " · Bearish only"}[r["cross"]]
+        dir_txt = {"both": "", "above": " · Above only", "below": " · Below only"}[r["cross"]]
         title = f"{APP_NAME} · {r['ticker']}: {sig} Signals{dir_txt}"
         foot = footer_text(r["through"], r["run"])
         st.markdown(stats_html(r["res"], sig, r["ticker"], r["prices"].index[-1]), unsafe_allow_html=True)
