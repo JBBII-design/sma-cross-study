@@ -50,7 +50,7 @@ _JS = r"""
       if (isTop) {
         var man = {
           name: "Prob Edge", short_name: "Prob Edge", start_url: TOP.location.href.split("#")[0].split("?")[0],
-          display: "standalone", background_color: "#b3c0c8", theme_color: "#12365a",
+          display: "standalone", background_color: "#f4f6f8", theme_color: "#1a1f24",
           icons: [
             { src: icon("icon-192.png"), sizes: "192x192", type: "image/png" },
             { src: icon("icon-512.png"), sizes: "512x512", type: "image/png" },
