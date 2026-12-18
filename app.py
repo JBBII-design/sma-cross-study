@@ -39,11 +39,11 @@ DD_LABEL = "Max DD (5Y)"
 H_LABELS = [h[0] for h in HORIZONS]
 VALUE_COLS = H_LABELS + [DD_LABEL]
 
-NAVY, BLUE = "#12365a", "#1f5fa8"
-GREEN_BG, GREEN_TX = "#cdeedb", "#14663a"
-RED_BG, RED_TX = "#f8d3d3", "#a02323"
-ALT_BG, WHITE, GRID, INK, MUTED = "#f3f6fa", "#ffffff", "#d5dde6", "#1b2733", "#6b7a8a"
-AVG_BG = "#e4ecf5"
+NAVY, BLUE = "#1a1f24", "#2d3740"
+GREEN_BG, GREEN_TX = "#e8f5e9", "#00c853"
+RED_BG, RED_TX = "#ffebee", "#d32f2f"
+ALT_BG, WHITE, GRID, INK, MUTED = "#f4f6f8", "#ffffff", "#dde3e8", "#0f1419", "#5e6b75"
+AVG_BG = "#e8ecef"
 SOURCE = "Source: Yahoo Finance via yfinance"
 EVENT_OPTIONS = ["All", "5", "10", "15", "20", "25", "30", "40", "50"]
 APP_NAME = "Prob Edge"
@@ -158,15 +158,15 @@ st.markdown("<style>" + (
     'ata-testid="stSlider"] [role="slider"]{width:22px;height:22px;}\ndiv[data-testid="stSegmentedControl'
     '"] button{min-height:44px;font-weight:700;}\niframe[title="st.iframe"], div[data-testid="stElementCo'
     'ntainer"]:has(iframe[title="st.iframe"]){display:none!important;height:0!important;}\n.pe-mode-note{'
-    'color:#6b7a8a;font-size:12.5px;margin:2px 0 8px;}\n.pe-tile .v.pos{color:#14663a;} .pe-tile .v.neg{c'
+    'color:#5e6b75;font-size:12.5px;margin:2px 0 8px;}\n.pe-tile .v.pos{color:#00c853;} .pe-tile .v.neg{c'
     'olor:#a02323;}\n.cd-grid{display:grid;grid-template-columns:repeat(4,1fr);}\n.cd-flag{display:inline'
     '-block;font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:9px;letter-spacing:.3px;}\n.cd'
-    '-flag.on{background:#cdeedb;color:#14663a;} .cd-flag.off{background:#fde9c8;color:#8a5a00;}\n.cd-cmp'
+    '-flag.on{background:#e8f5e9;color:#00c853;} .cd-flag.off{background:#fde9c8;color:#8a5a00;}\n.cd-cmp'
     '{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;}\n.cd-cmp th{'
-    'background:#1f5fa8;color:#fff;text-align:right;padding:8px 10px;font-weight:700;}\n.cd-cmp th:first-'
+    'background:#2d3740;color:#fff;text-align:right;padding:8px 10px;font-weight:700;}\n.cd-cmp th:first-'
     'child,.cd-cmp td:first-child{text-align:left;}\n.cd-cmp td{padding:7px 10px;text-align:right;border-'
-    'bottom:1px solid #d5dde6;}\n.cd-cmp tr:nth-child(even) td{background:#f3f6fa;}\n.cd-cmp td.win{font-'
-    'weight:800;color:#14663a;}\n.pe-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;}\n.st-key-c'
+    'bottom:1px solid #dde3e8;}\n.cd-cmp tr:nth-child(even) td{background:#f4f6f8;}\n.cd-cmp td.win{font-'
+    'weight:800;color:#00c853;}\n.pe-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;}\n.st-key-c'
     'd_charts [data-testid="stHorizontalBlock"]{flex-direction:column;gap:.6rem;}\n.st-key-cd_charts [dat'
     'a-testid="stColumn"]{width:100%!important;min-width:100%!important;flex:1 1 100%!important;}\n@media'
     ' (max-width:768px){\n  .block-container{padding-top:max(.6rem,env(safe-area-inset-top))!important;pa'
@@ -509,12 +509,12 @@ def build_chart(prices: pd.Series, res: pd.DataFrame, signal: str, ticker: str, 
     if fast is not None:
         fast_name = LEGEND_NAMES.get(cfg["fast_name"], cfg["fast_name"])
         fig.add_trace(go.Scatter(x=fast.index, y=fast.values, name=fast_name, mode="lines", legendrank=200,
-                                 line=dict(color="#2563EB", width=2.2),
+                                 line=dict(color="#2d3740", width=2.2),
                                  hovertemplate="$%{y:,.2f}<extra>" + fast_name + "</extra>"))
     fig.add_trace(go.Scatter(x=prices.index, y=prices.values, name="Price", mode="lines", opacity=0.8, legendrank=100,
                              line=dict(color="#334155", width=1.2),
                              hovertemplate="%{x|%m/%d/%Y}<br>$%{y:,.2f}<extra>Price</extra>"))
-    for label, sym, color in ((cfg["bull"], "triangle-up", "#16A34A"),
+    for label, sym, color in ((cfg["bull"], "triangle-up", "#00c853"),
                               (cfg["bear"], "triangle-down", "#DC2626")):
         ev = res[res["Type"] == label]
         if ev.empty:
@@ -703,7 +703,7 @@ CD_RULES_ALL = dict(CD_RULES, **{cs.RULE_EXIT: "After exit"})
 CD_RANGES = {"Max": None, "Last 10 years": 10, "Last 5 years": 5, "Last 3 years": 3, "Last 1 year": 1, "Custom": "custom"}
 CD_EXITS = {"1M": 21, "3M": 63, "6M": 126, "1Y": 252, "2Y": 504, "Custom": None}
 CD_WINDOWS = {"All": None, "10Y": 10, "5Y": 5, "3Y": 3, "1Y": 1}
-CD_GREEN, CD_BLUE, CD_ORANGE, CD_RED = "#16A34A", "#2563EB", "#F59E0B", "#DC2626"
+CD_GREEN, CD_BLUE, CD_ORANGE, CD_RED = "#00c853", "#2d3740", "#F59E0B", "#DC2626"
 PLOT_CFG = {"displaylogo": False, "displayModeBar": False, "scrollZoom": False, "doubleClick": "reset"}
 
 
