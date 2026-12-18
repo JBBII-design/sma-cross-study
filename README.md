@@ -5,8 +5,7 @@ Personal research tool (Streamlit), formerly "SMA Cross Study". Pick a ticker, a
 signal: a 50/200 cross says "50-day SMA crosses above the 200-day SMA (golden)", and a price cross says
 "price crosses above the 50-day SMA".
 
-Signals: 50/200 SMA (default), Price crossing 50-day SMA, Price crossing 200-day SMA, 20/50 SMA,
-50/150-day SMA (≈10/30-week), 12/26 EMA.
+Signals: 50/200 SMA (default), Price crossing 50-day SMA, Price crossing 200-day SMA.
 
 Output: a Signal Stats card (signals, win rate and median at 90d and 1Y, average and trimmed average at 1Y,
 best/worst signal by 1Y, average max drawdown, days since last signal), an interactive Plotly price chart
