@@ -59,13 +59,6 @@ SIGNALS = {
                   "fast_name": None, "slow_name": "50-day SMA", "bull": "Cross Up", "bear": "Cross Down"},
     "Price crossing 200-day SMA": {"kind": "price", "fast": None, "slow": ("sma", 200),
                   "fast_name": None, "slow_name": "200-day SMA", "bull": "Cross Up", "bear": "Cross Down"},
-    "20/50 SMA": {"kind": "cross", "fast": ("sma", 20), "slow": ("sma", 50),
-                  "fast_name": "20-day SMA", "slow_name": "50-day SMA", "bull": "Golden", "bear": "Death"},
-    "50/150-day SMA (≈10/30-week)": {"kind": "cross", "fast": ("sma", 50), "slow": ("sma", 150),
-                  "fast_name": "50-day SMA (≈10-week)", "slow_name": "150-day SMA (≈30-week)",
-                  "bull": "Golden", "bear": "Death"},
-    "12/26 EMA": {"kind": "cross", "fast": ("ema", 12), "slow": ("ema", 26),
-                  "fast_name": "12-day EMA", "slow_name": "26-day EMA", "bull": "Bull cross", "bear": "Bear cross"},
 }
 SIGNAL_OPTIONS = list(SIGNALS)
 LEGEND_NAMES = {"50-day SMA (≈10-week)": "50-day SMA", "150-day SMA (≈30-week)": "150-day SMA"}
@@ -148,10 +141,66 @@ div[data-testid="stForm"] {{border:1px solid {GRID};border-radius:10px;padding:1
 @media (max-width: 640px) {{ .pe-grid {{grid-template-columns:repeat(2,1fr);}} .pe-tile .v {{font-size:21px;}} }}
 </style>
 <div class="sma-hero pe-brand">{_logo}<div class="pe-brand-txt"><h1>Prob Edge</h1>
-<p>Moving-average signal study &amp; crash dip-buy study: what happened next</p></div></div>
+<p>Moving-average signal study & crash dip-buy study: what happened next</p></div></div>
 """, unsafe_allow_html=True)
 
-st.markdown("<style>" + '\n/* ---------- Prob Edge: mobile / touch / landscape layer ---------- */\n.sma-hero.pe-brand{flex-direction:column;justify-content:center;text-align:center;gap:10px;padding:18px 20px 16px;}\n.sma-hero.pe-brand img.pe-logo{width:min(230px,62vw);height:auto!important;border-radius:14px;\n  box-shadow:0 6px 22px rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.35);display:block;}\n\n.block-container{padding-left:max(1rem,env(safe-area-inset-left))!important;padding-right:max(1rem,env(safe-area-inset-right))!important;}\ninput,textarea,select,[data-baseweb="select"] input{font-size:16px!important;}\ndiv[data-baseweb="input"],div[data-baseweb="base-input"],div[data-baseweb="select"]>div{min-height:44px;}\n.stButton button,.stDownloadButton button,div[data-testid="stFormSubmitButton"] button{min-height:44px;}\nbutton[data-testid^="stBaseButton-pills"],button[data-testid^="stBaseButton-segmented"]{min-height:44px;font-size:15px;}\n[data-testid="stExpander"] summary{min-height:44px;}\ndiv[data-testid="stSlider"] [role="slider"]{width:22px;height:22px;}\ndiv[data-testid="stSegmentedControl"] button{min-height:44px;font-weight:700;}\niframe[title="st.iframe"], div[data-testid="stElementContainer"]:has(iframe[title="st.iframe"]){display:none!important;height:0!important;}\n.pe-mode-note{color:#6b7a8a;font-size:12.5px;margin:2px 0 8px;}\n.pe-tile .v.pos{color:#14663a;} .pe-tile .v.neg{color:#a02323;}\n.cd-grid{display:grid;grid-template-columns:repeat(4,1fr);}\n.cd-flag{display:inline-block;font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:9px;letter-spacing:.3px;}\n.cd-flag.on{background:#cdeedb;color:#14663a;} .cd-flag.off{background:#fde9c8;color:#8a5a00;}\n.cd-cmp{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;}\n.cd-cmp th{background:#1f5fa8;color:#fff;text-align:right;padding:8px 10px;font-weight:700;}\n.cd-cmp th:first-child,.cd-cmp td:first-child{text-align:left;}\n.cd-cmp td{padding:7px 10px;text-align:right;border-bottom:1px solid #d5dde6;}\n.cd-cmp tr:nth-child(even) td{background:#f3f6fa;}\n.cd-cmp td.win{font-weight:800;color:#14663a;}\n.pe-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;}\n.st-key-cd_charts [data-testid="stHorizontalBlock"]{flex-direction:column;gap:.6rem;}\n.st-key-cd_charts [data-testid="stColumn"]{width:100%!important;min-width:100%!important;flex:1 1 100%!important;}\n@media (max-width:768px){\n  .block-container{padding-top:max(.6rem,env(safe-area-inset-top))!important;padding-bottom:1.5rem!important;\n    padding-left:max(.7rem,env(safe-area-inset-left))!important;padding-right:max(.7rem,env(safe-area-inset-right))!important;}\n  .sma-hero{padding:10px 12px;margin-bottom:8px;gap:10px;border-radius:9px;}\n  .sma-hero h1{font-size:1.3rem;} .sma-hero p{font-size:.78rem;margin-top:2px;}\n  .sma-hero img{height:34px!important;}\n  .sma-hero.pe-brand img.pe-logo{height:auto!important;width:min(170px,48vw);}\n  .sma-hero.pe-brand{padding:12px 12px 10px;gap:8px;}\n  .pe-grid,.cd-grid{grid-template-columns:repeat(2,1fr);}\n  .pe-tile{padding:9px 10px;} .pe-tile .v{font-size:20px;} .pe-tile .k{font-size:10.5px;}\n  /* keep paired form controls side by side on a phone instead of one tall stack */\n  div[data-testid="stForm"] div[data-testid="stHorizontalBlock"],\n  .st-key-ma_controls div[data-testid="stHorizontalBlock"],\n  .st-key-cd_controls div[data-testid="stHorizontalBlock"],\n  .st-key-ma_dca_controls div[data-testid="stHorizontalBlock"]{flex-wrap:wrap;gap:.5rem;}\n  div[data-testid="stForm"] [data-testid="stColumn"],\n  .st-key-ma_controls [data-testid="stColumn"],\n  .st-key-cd_controls [data-testid="stColumn"],\n  .st-key-ma_dca_controls [data-testid="stColumn"]{min-width:calc(50% - .5rem)!important;flex:1 1 calc(50% - .5rem)!important;width:auto!important;}\n  .cd-cmp{font-size:13px;} .cd-cmp th,.cd-cmp td{padding:6px 7px;}\n}\n@media (max-width:420px){ .pe-tile .v{font-size:18px;} .pe-tile .s{font-size:10.5px;} }\n/* landscape phone (iPhone 844x390 / 932x430 and similar): compact, charts side by side */\n@media (orientation:landscape) and (max-height:500px), (min-width:640px) and (max-width:932px) and (max-height:500px){\n  .block-container{max-width:none!important;padding-top:.4rem!important;padding-bottom:1rem!important;\n    padding-left:max(.9rem,env(safe-area-inset-left))!important;padding-right:max(.9rem,env(safe-area-inset-right))!important;}\n  .sma-hero{padding:6px 12px;margin-bottom:6px;} .sma-hero h1{font-size:1.05rem;} .sma-hero p{display:none;}\n  .sma-hero img{height:28px!important;}\n  .sma-hero.pe-brand{flex-direction:row;gap:14px;padding:6px 14px;text-align:left;}\n  .sma-hero.pe-brand img.pe-logo{height:auto!important;width:64px;border-radius:8px;}\n  .sma-hero.pe-brand p{display:block;}\n  .pe-grid,.cd-grid{grid-template-columns:repeat(4,1fr);}\n  .pe-tile{padding:7px 9px;} .pe-tile .v{font-size:17px;} .pe-tile .k{font-size:10px;} .pe-tile .s{font-size:10px;}\n  .st-key-cd_charts [data-testid="stHorizontalBlock"]{flex-direction:row;}\n  .st-key-cd_controls{display:grid!important;grid-template-columns:1fr 1fr;column-gap:1rem;row-gap:.4rem;}\n  .st-key-cd_controls>div{min-width:0;}\n  .st-key-cd_preset,.st-key-cd_controls>[data-testid="stHorizontalBlock"]{grid-column:1/-1;}\n  .st-key-cd_charts [data-testid="stColumn"]{width:calc(50% - .3rem)!important;min-width:0!important;flex:1 1 0!important;}\n}\n' + "</style>", unsafe_allow_html=True)
+st.markdown("<style>" + (
+    '\n/* ---------- Prob Edge: mobile / touch / landscape layer ---------- */\n.sma-hero.pe-brand{flex-d'
+    'irection:column;justify-content:center;text-align:center;gap:10px;padding:18px 20px 16px;}\n.sma-her'
+    'o.pe-brand img.pe-logo{width:min(230px,62vw);height:auto!important;border-radius:14px;\n  box-shadow'
+    ':0 6px 22px rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.35);display:block;}\n\n.block-contain'
+    'er{padding-left:max(1rem,env(safe-area-inset-left))!important;padding-right:max(1rem,env(safe-area-i'
+    'nset-right))!important;}\ninput,textarea,select,[data-baseweb="select"] input{font-size:16px!importa'
+    'nt;}\ndiv[data-baseweb="input"],div[data-baseweb="base-input"],div[data-baseweb="select"]>div{min-he'
+    'ight:44px;}\n.stButton button,.stDownloadButton button,div[data-testid="stFormSubmitButton"] button{'
+    'min-height:44px;}\nbutton[data-testid^="stBaseButton-pills"],button[data-testid^="stBaseButton-segme'
+    'nted"]{min-height:44px;font-size:15px;}\n[data-testid="stExpander"] summary{min-height:44px;}\ndiv[d'
+    'ata-testid="stSlider"] [role="slider"]{width:22px;height:22px;}\ndiv[data-testid="stSegmentedControl'
+    '"] button{min-height:44px;font-weight:700;}\niframe[title="st.iframe"], div[data-testid="stElementCo'
+    'ntainer"]:has(iframe[title="st.iframe"]){display:none!important;height:0!important;}\n.pe-mode-note{'
+    'color:#6b7a8a;font-size:12.5px;margin:2px 0 8px;}\n.pe-tile .v.pos{color:#14663a;} .pe-tile .v.neg{c'
+    'olor:#a02323;}\n.cd-grid{display:grid;grid-template-columns:repeat(4,1fr);}\n.cd-flag{display:inline'
+    '-block;font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:9px;letter-spacing:.3px;}\n.cd'
+    '-flag.on{background:#cdeedb;color:#14663a;} .cd-flag.off{background:#fde9c8;color:#8a5a00;}\n.cd-cmp'
+    '{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums;}\n.cd-cmp th{'
+    'background:#1f5fa8;color:#fff;text-align:right;padding:8px 10px;font-weight:700;}\n.cd-cmp th:first-'
+    'child,.cd-cmp td:first-child{text-align:left;}\n.cd-cmp td{padding:7px 10px;text-align:right;border-'
+    'bottom:1px solid #d5dde6;}\n.cd-cmp tr:nth-child(even) td{background:#f3f6fa;}\n.cd-cmp td.win{font-'
+    'weight:800;color:#14663a;}\n.pe-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;}\n.st-key-c'
+    'd_charts [data-testid="stHorizontalBlock"]{flex-direction:column;gap:.6rem;}\n.st-key-cd_charts [dat'
+    'a-testid="stColumn"]{width:100%!important;min-width:100%!important;flex:1 1 100%!important;}\n@media'
+    ' (max-width:768px){\n  .block-container{padding-top:max(.6rem,env(safe-area-inset-top))!important;pa'
+    'dding-bottom:1.5rem!important;\n    padding-left:max(.7rem,env(safe-area-inset-left))!important;padd'
+    'ing-right:max(.7rem,env(safe-area-inset-right))!important;}\n  .sma-hero{padding:10px 12px;margin-bo'
+    'ttom:8px;gap:10px;border-radius:9px;}\n  .sma-hero h1{font-size:1.3rem;} .sma-hero p{font-size:.78re'
+    'm;margin-top:2px;}\n  .sma-hero img{height:34px!important;}\n  .sma-hero.pe-brand img.pe-logo{height'
+    ':auto!important;width:min(170px,48vw);}\n  .sma-hero.pe-brand{padding:12px 12px 10px;gap:8px;}\n  .p'
+    'e-grid,.cd-grid{grid-template-columns:repeat(2,1fr);}\n  .pe-tile{padding:9px 10px;} .pe-tile .v{fon'
+    't-size:20px;} .pe-tile .k{font-size:10.5px;}\n  /* keep paired form controls side by side on a phone'
+    ' instead of one tall stack */\n  div[data-testid="stForm"] div[data-testid="stHorizontalBlock"],\n  '
+    '.st-key-ma_controls div[data-testid="stHorizontalBlock"],\n  .st-key-cd_controls div[data-testid="st'
+    'HorizontalBlock"],\n  .st-key-ma_dca_controls div[data-testid="stHorizontalBlock"]{flex-wrap:wrap;ga'
+    'p:.5rem;}\n  div[data-testid="stForm"] [data-testid="stColumn"],\n  .st-key-ma_controls [data-testid'
+    '="stColumn"],\n  .st-key-cd_controls [data-testid="stColumn"],\n  .st-key-ma_dca_controls [data-test'
+    'id="stColumn"]{min-width:calc(50% - .5rem)!important;flex:1 1 calc(50% - .5rem)!important;width:auto'
+    '!important;}\n  .cd-cmp{font-size:13px;} .cd-cmp th,.cd-cmp td{padding:6px 7px;}\n}\n@media (max-wid'
+    'th:420px){ .pe-tile .v{font-size:18px;} .pe-tile .s{font-size:10.5px;} }\n/* landscape phone (iPhone'
+    ' 844x390 / 932x430 and similar): compact, charts side by side */\n@media (orientation:landscape) and'
+    ' (max-height:500px), (min-width:640px) and (max-width:932px) and (max-height:500px){\n  .block-conta'
+    'iner{max-width:none!important;padding-top:.4rem!important;padding-bottom:1rem!important;\n    paddin'
+    'g-left:max(.9rem,env(safe-area-inset-left))!important;padding-right:max(.9rem,env(safe-area-inset-ri'
+    'ght))!important;}\n  .sma-hero{padding:6px 12px;margin-bottom:6px;} .sma-hero h1{font-size:1.05rem;}'
+    ' .sma-hero p{display:none;}\n  .sma-hero img{height:28px!important;}\n  .sma-hero.pe-brand{flex-dire'
+    'ction:row;gap:14px;padding:6px 14px;text-align:left;}\n  .sma-hero.pe-brand img.pe-logo{height:auto!'
+    'important;width:64px;border-radius:8px;}\n  .sma-hero.pe-brand p{display:block;}\n  .pe-grid,.cd-gri'
+    'd{grid-template-columns:repeat(4,1fr);}\n  .pe-tile{padding:7px 9px;} .pe-tile .v{font-size:17px;} .'
+    'pe-tile .k{font-size:10px;} .pe-tile .s{font-size:10px;}\n  .st-key-cd_charts [data-testid="stHorizo'
+    'ntalBlock"]{flex-direction:row;}\n  .st-key-cd_controls{display:grid!important;grid-template-columns'
+    ':1fr 1fr;column-gap:1rem;row-gap:.4rem;}\n  .st-key-cd_controls>div{min-width:0;}\n  .st-key-cd_pres'
+    'et,.st-key-cd_controls>[data-testid="stHorizontalBlock"]{grid-column:1/-1;}\n  .st-key-cd_charts [da'
+    'ta-testid="stColumn"]{width:calc(50% - .3rem)!important;min-width:0!important;flex:1 1 0!important;}'
+    '\n}\n'
+) + "</style>", unsafe_allow_html=True)
 
 branding.inject_icons()
 
@@ -323,7 +372,7 @@ def build_html(header, body, summary, title, foot) -> str:
         f'<div style="padding:10px 12px;font-weight:800;color:{NAVY};font-size:15px;">{html.escape(title)}</div>'
         '<div style="overflow-x:auto;-webkit-overflow-scrolling:touch;">'
         f'<table style="border-collapse:separate;border-spacing:0;font-size:14px;width:100%;">'
-        f"<thead>{head}</thead><tbody>{''.join(rows)}</tbody></table></div>"
+        f"<thead>{head}</thead><tbody>{str.join(str(), rows)}</tbody></table></div>"
         f'<div style="padding:8px 12px;font-size:11px;color:{MUTED};line-height:1.4;">{html.escape(foot)}</div></div>'
     )
 
@@ -438,7 +487,7 @@ def stats_html(res: pd.DataFrame, signal: str, ticker: str, last_price_date: pd.
     # 10 tiles -> 4/3/3 on desktop is uneven; use 5 columns x 2 rows on desktop, 2 on phone via css? keep 4 -> uneven.
     return (f'<div class="pe-stats"><div class="hd"><b>Signal Stats</b>'
             f'<span>{html.escape(signal)} · {html.escape(ticker)}</span></div>'
-            f'<div class="pe-grid">{"".join(tiles)}</div></div>')
+            f'<div class="pe-grid">{str.join(str(), tiles)}</div></div>')
 
 
 def cross_summary(res: pd.DataFrame, cfg) -> str:
@@ -575,13 +624,22 @@ def render_ma_study():
         render_ma_dca(r)
 
 
-
 def render_ma_dca(r: dict):
     """MA Cross vs. Buy-and-Hold vs. Monthly DCA: the same comparison table and equity chart as the Crash study."""
     prices = r["prices"]
     sig = r["signal"]
     st.markdown("---")
-    st.markdown(f'<b style="color:{NAVY};font-size:1.05rem">MA Cross vs. Monthly DCA</b>', unsafe_allow_html=True)
+    st.markdown(f'<b style="color:{NAVY};font-size:1.05rem">Strategy vs. buy-and-hold vs. monthly DCA</b>', unsafe_allow_html=True)
+    st.markdown(
+        "All three columns start with the **same dollars**. They do not add new money on each signal.\n\n"
+        "**Strategy** — The full amount is invested only while the signal is bullish. "
+        f"On each {SIGNALS[sig]['bull']}, that same pile of cash buys at the close. "
+        f"On each {SIGNALS[sig]['bear']}, everything is sold back to cash. Cash earns nothing while it sits out. "
+        "If the window opens and the signal is already bullish, it starts fully invested on day one.\n\n"
+        "**Buy & hold** — The same dollars go in on the first day of the window and are never sold. The signal is ignored.\n\n"
+        "**Monthly DCA** — The same dollars are split into equal monthly buys from the start of the window to the end. "
+        "Buys follow the calendar, not the signal."
+    )
     with st.container(key="ma_dca_controls"):
         capital = st.number_input("Starting capital ($)", min_value=100, max_value=10_000_000, value=10_000, step=500,
                                   key="ma_dca_cap")
@@ -605,15 +663,21 @@ def render_ma_dca(r: dict):
     res = cs.ma_cross_strategy(w, bull, bear, float(capital))
     bh = cs.buy_and_hold(w, float(capital))
     dca = cs.monthly_dca(w, float(capital), w.index[0])
-    cfg = SIGNALS[sig]
-    st.caption(f"Window: {w.index[0]:%m/%d/%Y} → {w.index[-1]:%m/%d/%Y} ({wlabel}). MA Cross strategy: {usd(capital)} starts "
-               f"{'invested' if res['started_invested'] else 'in cash'}, buys at the close of each {cfg['bull']} "
-               f"({sig}) and moves to cash at the close of each {cfg['bear']}; cash earns nothing. "
-               f"{res['n_trades']} trades ({res['n_closed']} closed{', 1 open' if res['n_open'] else ''}), "
-               f"in the market {res['time_in_mkt']:.0f}% of the time"
-               f"{', still holding now' if res['in_market_now'] else ', in cash now'}. "
-               f"Buy & hold and Monthly DCA use the same {usd(capital)}.")
-    st.markdown(ctu.compare_html(res, bh, dca), unsafe_allow_html=True)
+    start_state = "fully invested on day one, because the signal was already bullish" if res["started_invested"] else "in cash, waiting for the first bullish signal"
+    st.caption(
+        f"Window: {w.index[0]:%m/%d/%Y} → {w.index[-1]:%m/%d/%Y} ({wlabel}). "
+        f"This run: {usd(capital)} starts {start_state}. "
+        f"{res['n_trades']} round trips ({res['n_closed']} closed{', 1 still open' if res['n_open'] else ''}). "
+        f"Money was in the market {res['time_in_mkt']:.0f}% of the days"
+        f"{' and is invested now' if res['in_market_now'] else ' and is in cash now'}."
+    )
+    st.markdown(ctu.compare_html(
+        res, bh, dca,
+        note=("Strategy uses the same starting dollars over and over: all of it buys on a bullish signal "
+              "and all of it returns to cash on a bearish signal. It is not a new deposit each time. "
+              "Buy & hold invests that same amount once, on the first day, and never sells. "
+              "Monthly DCA splits that same amount into equal monthly buys and ignores the signal."),
+    ), unsafe_allow_html=True)
     with st.container(key="cd_charts"):
         ca, cb = st.columns(2)
         with ca:
@@ -686,9 +750,9 @@ def cd_kpi_html(r: dict, ticker: str) -> str:
                      '<span class="cd-flag on">ARMED</span> buys at a close ≤ this')
     elif s["trigger"] is not None:
         nt = cd_tile("Next buy trigger", e(px_fmt(s["trigger"])),
-                     f'<span class="cd-flag off">STEP</span> or new high &gt; {e(px_fmt(s["rearm_above"]))}')
+                     f'<span class="cd-flag off">STEP</span> or new high > {e(px_fmt(s["rearm_above"]))}')
     else:
-        nt = cd_tile("Next buy trigger", f'New high &gt; {e(px_fmt(s["rearm_above"]))}',
+        nt = cd_tile("Next buy trigger", f'New high > {e(px_fmt(s["rearm_above"]))}',
                      f'<span class="cd-flag off">WAITING</span> then −{thr}% from it (now {e(px_fmt(s["trigger_after_rearm"]))})')
     tiles = [
         cd_tile("Total invested", e(usd(r["invested"])), f'{r["n_buys"]} buys × {e(usd(r["amount"]))}'),
@@ -705,7 +769,7 @@ def cd_kpi_html(r: dict, ticker: str) -> str:
     ]
     return (f'<div class="pe-stats"><div class="hd"><b>Crash Dip-Buy · KPIs</b>'
             f'<span>{e(ticker)} · −{thr}% from ATH · {e(CD_RULES[r["rule"]].replace("X", str(thr)))}</span></div>'
-            f'<div class="cd-grid">{"".join(tiles)}</div></div>')
+            f'<div class="cd-grid">{str.join(str(), tiles)}</div></div>')
 
 
 def cd_compare_html(r: dict, d: dict | None) -> str:
@@ -736,7 +800,7 @@ def cd_compare_html(r: dict, d: dict | None) -> str:
                f'from {r["start"]:%m/%d/%Y}).')
     return (f'<div class="pe-stats"><div class="hd"><b>Crash-Only vs. Monthly DCA</b><span>same total capital</span></div>'
             f'<div class="pe-scroll"><table class="cd-cmp"><thead><tr><th></th><th>Crash-only</th><th>Monthly DCA</th></tr></thead>'
-            f'<tbody>{"".join(rows)}</tbody></table></div>'
+            f'<tbody>{str.join(str(), rows)}</tbody></table></div>'
             f'<div style="padding:9px 12px;font-size:12.5px;color:{INK};line-height:1.4;">{verdict}</div></div>')
 
 
@@ -971,7 +1035,7 @@ def render_crash_study():
     with st.container(key="cd_charts"):
         ca, cb = st.columns(2)
         with ca:
-            st.markdown(f'<b style="color:{NAVY}">{html.escape(ticker)} price, all-time high &amp; crash buys</b>', unsafe_allow_html=True)
+            st.markdown(f'<b style="color:{NAVY}">{html.escape(ticker)} price, all-time high & crash buys</b>', unsafe_allow_html=True)
             st.plotly_chart(cd_price_chart(r, ticker, log_scale, yrs), width="stretch", config=PLOT_CFG)
         with cb:
             st.markdown(f'<b style="color:{NAVY}">Portfolio value vs. cash invested</b>', unsafe_allow_html=True)
@@ -994,7 +1058,6 @@ def render_crash_study():
                "Horizons: 1M=21, 3M=63, 6M=126, 1Y=252, 3Y=756, 5Y=1260 trading days. "
                "The all-time high uses the full price history; with a custom start, a study that begins inside a crash "
                "waits for a new high. Monthly DCA starts on the study's first trading day.")
-
 
 
 def render_timed_results(ticker, prices_all, thr, amount, rule, hold_days, window_label, log_scale):
