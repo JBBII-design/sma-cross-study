@@ -56,8 +56,8 @@ def live_status_text(r: dict, thr_pct: int) -> tuple[str, str]:
     if s["armed"] and s["trigger"] is not None:
         return px(s["trigger"]), f'<span class="cd-flag on">ARMED</span> buys at a close ≤ this (−{thr_pct}% from peak {px(s["peak"])})'
     if s["trigger"] is not None:
-        return px(s["trigger"]), f'<span class="cd-flag off">STEP</span> or new high &gt; {px(s["rearm_above"])}'
-    return (f"New high &gt; {px(s['rearm_above'])}",
+        return px(s["trigger"]), f'<span class="cd-flag off">STEP</span> or new high > {px(s["rearm_above"])}'
+    return (f"New high > {px(s['rearm_above'])}",
             f'<span class="cd-flag off">WAITING</span> then −{thr_pct}% from it')
 
 
@@ -66,7 +66,7 @@ def kpi_html(r: dict, ticker: str, label: str) -> str:
     head, det = live_status_text(r, thr)
     tiles = [
         tile("Trades", f'{r["n_trades"]}', f'{r["n_closed"]} closed · {r["n_open"]} open'),
-        tile("Win rate", f'{r["win_rate"]:.0f}%', "trades with return &gt; 0"),
+        tile("Win rate", f'{r["win_rate"]:.0f}%', "trades with return > 0"),
         tile("Avg return / trade", pc(r["avg_ret"]), f'median {pc(r["med_ret"])}', cls_of(r["avg_ret"])),
         tile("Total P&L", usd(r["pnl"]), f'{usd(r["invested"])} deployed · ends {usd(r["value"])}', cls_of(r["pnl"])),
         tile("CAGR on capital deployed", pc(r["cagr"]), f'total {pc(r["total_return"])} over {r["years"]:.1f} yrs', cls_of(r["cagr"])),
@@ -82,7 +82,7 @@ def kpi_html(r: dict, ticker: str, label: str) -> str:
             f'<div class="cd-grid">{ "".join(tiles)}</div></div>')
 
 
-def compare_html(r: dict, bh: dict, dca: dict | None) -> str:
+def compare_html(r: dict, bh: dict, dca: dict | None, note: str | None = None) -> str:
     def row(lab, *vals, best=None):
         tds = ""
         for i, v in enumerate(vals):
@@ -106,13 +106,14 @@ def compare_html(r: dict, bh: dict, dca: dict | None) -> str:
             best=best_high(r["max_dd"], bh["max_dd"], d.get("max_dd"))),
         row("Time in market", f'{r["time_in_mkt"]:.0f}%', "100%", "100%"),
     ]
-    note = (f'Buy-and-hold puts the same {usd(r["invested"])} in at the window start ({r["start"]:%m/%d/%Y}). '
+    default_note = (f'Buy-and-hold puts the same {usd(r["invested"])} in at the window start ({r["start"]:%m/%d/%Y}). '
             f'Monthly DCA spreads it evenly over the months of the window. Strategy CAGR is on the summed buy amounts '
             f'over the window length; XIRR reflects when money was actually invested.')
+    shown = note if note else default_note
     return (f'<div class="pe-stats"><div class="hd"><b>Strategy vs. Buy-and-Hold vs. Monthly DCA</b><span>same total capital</span></div>'
-            f'<div class="pe-scroll"><table class="cd-cmp"><thead><tr><th></th><th>Strategy</th><th>Buy &amp; hold</th><th>Monthly DCA</th></tr></thead>'
+            f'<div class="pe-scroll"><table class="cd-cmp"><thead><tr><th></th><th>Strategy</th><th>Buy & hold</th><th>Monthly DCA</th></tr></thead>'
             f'<tbody>{"".join(rows)}</tbody></table></div>'
-            f'<div style="padding:9px 12px;font-size:12.5px;color:{INK};line-height:1.4;">{note}</div></div>')
+            f'<div style="padding:9px 12px;font-size:12.5px;color:{INK};line-height:1.4;">{shown}</div></div>')
 
 
 def price_chart(r: dict, ticker: str, log: bool) -> go.Figure:
