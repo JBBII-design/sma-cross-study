@@ -202,7 +202,168 @@ st.markdown("<style>" + (
     '\n}\n'
 ) + "</style>", unsafe_allow_html=True)
 
+
+# ---------------------------------------------------------------- VIX regime filter
+@st.cache_data(ttl=3600, show_spinner=False)
+def load_vix_regime_inputs():
+    """Recent VIX and SPY closes for the live regime panel. 1-hour cache."""
+    def _close(ticker, period):
+        df = yf.download(ticker, period=period, progress=False, auto_adjust=False)
+        if df is None or df.empty:
+            raise ValueError("no data")
+        col = df["Close"]
+        series = col.squeeze()
+        if isinstance(series, pd.DataFrame):
+            series = series.iloc[:, 0]
+        series = series.dropna()
+        if series.empty:
+            raise ValueError("no data")
+        return series
+
+    return _close("^VIX", "1y"), _close("SPY", "2y")
+
+
+def classify_vix_regime(vix: pd.Series, spy: pd.Series) -> dict:
+    """Absolute band + 20-day relative + 5-day spike. Research labels only."""
+    vix_now = float(vix.iloc[-1])
+    vix_ma20 = float(vix.rolling(20).mean().iloc[-1])
+    vix_5ago = float(vix.iloc[-6]) if len(vix) > 6 else vix_now
+    chg5 = (vix_now / vix_5ago - 1.0) if vix_5ago else 0.0
+    vs_ma = (vix_now / vix_ma20 - 1.0) if vix_ma20 else 0.0
+    spike = chg5 > 0.25
+    daily = vix_now / 16.0
+
+    if vix_now < 16:
+        band = "Calm"
+    elif vix_now <= 22:
+        band = "Normal"
+    elif vix_now <= 28:
+        band = "Elevated"
+    else:
+        band = "High"
+
+    if spike:
+        action = "Stand aside"
+        detail = "No new short premium — VIX spiked"
+    elif vix_now > 28:
+        action = "Stand aside"
+        detail = "No new short premium — high-vol regime"
+    elif vix_now > 22:
+        action = "Half size"
+        detail = "Sell about half the usual contracts"
+    elif vix_now >= 16:
+        action = "Normal size"
+        detail = "Default short-premium environment"
+    else:
+        action = "Selective"
+        detail = "Premium is thin — smaller size or skip"
+
+    spy_now = float(spy.iloc[-1])
+    spy_sma = float(spy.rolling(200).mean().iloc[-1])
+    spy_gap = spy_now / spy_sma - 1.0
+    trend = "Bull" if spy_gap > 0.005 else ("Bear" if spy_gap < -0.005 else "Neutral")
+
+    if band == "Calm":
+        note = (f"Premium is thin. Expected daily move ~{daily:.1f}%. "
+                "Be selective; single-day moves under ~1% are ordinary noise.")
+    elif band == "Normal":
+        note = (f"Balanced environment. Expected daily move ~{daily:.1f}%. "
+                "A 0.3–0.5% credit on capital used is a reasonable target. Normal size.")
+    elif band == "Elevated":
+        note = (f"Premium is richer. Expected daily move ~{daily:.1f}%. "
+                "Cut size in half. Larger daily swings are normal, not a reason to add.")
+    else:
+        note = (f"High-vol regime. Expected daily move ~{daily:.1f}%. "
+                "The larger credit is payment for tail risk. No new short premium.")
+    if spike:
+        note = (f"VIX is up {chg5 * 100:.0f}% over 5 sessions. "
+                "A volatility spike makes the option you already sold more expensive. "
+                "Do not open new short premium until VIX stops rising.")
+    if trend == "Bear":
+        note += " SPY is below its 200-day SMA — the trend is not supportive for new short puts."
+
+    return {
+        "asof": vix.index[-1],
+        "vix": vix_now,
+        "band": band,
+        "action": action,
+        "detail": detail,
+        "daily": daily,
+        "chg5": chg5,
+        "vs_ma": vs_ma,
+        "spike": spike,
+        "trend": trend,
+        "spy_gap": spy_gap,
+        "note": note,
+    }
+
+
+def render_vix_regime():
+    """Live VIX regime panel. Sits under the header on every study."""
+    try:
+        vix, spy = load_vix_regime_inputs()
+        if len(vix) < 21 or len(spy) < 200:
+            st.caption("VIX regime needs more history.")
+            return
+        r = classify_vix_regime(vix, spy)
+    except Exception:
+        st.caption("VIX regime data is temporarily unavailable.")
+        return
+
+    asof = pd.Timestamp(r["asof"]).strftime("%b %d, %Y")
+    action_bg = {
+        "Normal size": GREEN_BG,
+        "Selective": "#fff8e1",
+        "Half size": "#fff3e0",
+        "Stand aside": RED_BG,
+    }.get(r["action"], ALT_BG)
+    action_fg = {
+        "Normal size": GREEN_TX,
+        "Selective": "#8a5a00",
+        "Half size": "#e65100",
+        "Stand aside": RED_TX,
+    }.get(r["action"], INK)
+    rel = "above" if r["vs_ma"] >= 0 else "below"
+    trend_bit = f"{r['trend']} · SPY {r['spy_gap'] * 100:+.1f}% vs 200-day"
+
+    st.markdown(
+        f"""
+<div class="pe-stats">
+  <div class="hd"><b>VIX regime filter</b><span>VIX close {html.escape(asof)} · research only</span></div>
+  <div class="pe-grid" style="grid-template-columns:repeat(4,1fr)">
+    <div class="pe-tile"><div class="k">VIX</div><div class="v">{r['vix']:.1f}</div><div class="s">index level</div></div>
+    <div class="pe-tile"><div class="k">Regime</div><div class="v">{html.escape(r['band'])}</div><div class="s">{r['chg5'] * 100:+.0f}% / 5 sessions</div></div>
+    <div class="pe-tile"><div class="k">vs 20-day</div><div class="v">{r['vs_ma'] * 100:+.0f}%</div><div class="s">{rel} its average</div></div>
+    <div class="pe-tile"><div class="k">Daily move</div><div class="v">{r['daily']:.2f}%</div><div class="s">VIX ÷ 16</div></div>
+  </div>
+  <div style="padding:12px 14px;background:{action_bg};color:{action_fg};font-weight:800;font-size:15px;">
+    {html.escape(r['action'])}
+    <span style="font-weight:600;font-size:13px;"> — {html.escape(r['detail'])}</span>
+  </div>
+  <div style="padding:10px 14px 12px;color:{INK};font-size:14px;line-height:1.45;">
+    {html.escape(r['note'])}
+    <div style="margin-top:6px;color:{MUTED};font-size:12.5px;">{html.escape(trend_bit)}</div>
+  </div>
+</div>
+""",
+        unsafe_allow_html=True,
+    )
+    with st.expander("How this filter decides size"):
+        st.markdown(
+            """
+- **Calm** (VIX under 16): premium is thin. Be selective or size smaller.
+- **Normal** (16 to 22) and not spiking: normal size. A 0.3–0.5% credit on capital used is the target.
+- **Elevated** (22 to 28): half size. The credit is richer because the expected move is larger.
+- **High** (VIX over 28), or a **spike** (VIX up more than 25% in 5 sessions): no new short premium.
+- Selling premium loses money when volatility rises. This filter cuts size when that risk is higher.
+- Trend line is SPY versus its 200-day average. A bear trend is another reason to skip new short puts.
+            """
+        )
+
+
 branding.inject_icons()
+
+render_vix_regime()
 
 MODES = ["MA Cross Study", "Crash Dip-Buy Study"]
 mode = st.segmented_control("Study", MODES, default=MODES[0], key="mode", label_visibility="collapsed", width="stretch") or MODES[0]
