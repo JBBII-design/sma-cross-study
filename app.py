@@ -242,18 +242,25 @@ def classify_vix_regime(vix: pd.Series, spy: pd.Series) -> dict:
     else:
         band = "High"
 
+    expanding = vix_now > vix_ma20
     if spike:
         action = "Stand aside"
         detail = "No new short premium — VIX spiked"
     elif vix_now > 28:
         action = "Stand aside"
         detail = "No new short premium — high-vol regime"
+    elif vix_now > 22 and expanding:
+        action = "Stand aside"
+        detail = "Elevated and still above its 20-day average"
     elif vix_now > 22:
         action = "Half size"
-        detail = "Sell about half the usual contracts"
+        detail = "Elevated, but VIX is at or below its 20-day average"
+    elif vix_now >= 16 and expanding:
+        action = "Half size"
+        detail = "Normal level, but VIX is above its 20-day average"
     elif vix_now >= 16:
         action = "Normal size"
-        detail = "Default short-premium environment"
+        detail = "Normal band and VIX is at or below its 20-day average"
     else:
         action = "Selective"
         detail = "Premium is thin — smaller size or skip"
@@ -265,32 +272,40 @@ def classify_vix_regime(vix: pd.Series, spy: pd.Series) -> dict:
 
     if band == "Calm":
         note = (f"Premium is thin. Expected daily move ~{daily:.1f}%. "
-                "Be selective; single-day moves under ~1% are ordinary noise.")
+                "Single-day moves under ~1% are ordinary noise.")
     elif band == "Normal":
-        note = (f"Balanced environment. Expected daily move ~{daily:.1f}%. "
-                "A 0.3–0.5% credit on capital used is a reasonable target. Normal size.")
+        note = (f"Balanced level. Expected daily move ~{daily:.1f}%. "
+                "A 0.3–0.5% credit on capital used is a reasonable target.")
     elif band == "Elevated":
         note = (f"Premium is richer. Expected daily move ~{daily:.1f}%. "
-                "Cut size in half. Larger daily swings are normal, not a reason to add.")
+                "Larger daily swings are normal, not a reason to add.")
     else:
         note = (f"High-vol regime. Expected daily move ~{daily:.1f}%. "
-                "The larger credit is payment for tail risk. No new short premium.")
+                "The larger credit is payment for tail risk.")
     if spike:
         note = (f"VIX is up {chg5 * 100:.0f}% over 5 sessions. "
                 "A volatility spike makes the option you already sold more expensive. "
                 "Do not open new short premium until VIX stops rising.")
+    elif expanding:
+        note += (f" VIX {vix_now:.1f} is above its 20-day average of {vix_ma20:.1f}, "
+                 "so volatility is expanding and size steps down one notch.")
+    else:
+        note += (f" VIX {vix_now:.1f} is at or below its 20-day average of {vix_ma20:.1f}, "
+                 "so volatility is not expanding.")
     if trend == "Bear":
         note += " SPY is below its 200-day SMA — the trend is not supportive for new short puts."
 
     return {
         "asof": vix.index[-1],
         "vix": vix_now,
+        "vix_ma20": vix_ma20,
         "band": band,
         "action": action,
         "detail": detail,
         "daily": daily,
         "chg5": chg5,
         "vs_ma": vs_ma,
+        "expanding": expanding,
         "spike": spike,
         "trend": trend,
         "spy_gap": spy_gap,
@@ -323,7 +338,7 @@ def render_vix_regime():
         "Half size": "#e65100",
         "Stand aside": RED_TX,
     }.get(r["action"], INK)
-    rel = "above" if r["vs_ma"] >= 0 else "below"
+    rel = "above" if r["expanding"] else "at or below"
     trend_bit = f"{r['trend']} · SPY {r['spy_gap'] * 100:+.1f}% vs 200-day"
 
     st.markdown(
@@ -333,7 +348,7 @@ def render_vix_regime():
   <div class="pe-grid" style="grid-template-columns:repeat(4,1fr)">
     <div class="pe-tile"><div class="k">VIX</div><div class="v">{r['vix']:.1f}</div><div class="s">index level</div></div>
     <div class="pe-tile"><div class="k">Regime</div><div class="v">{html.escape(r['band'])}</div><div class="s">{r['chg5'] * 100:+.0f}% / 5 sessions</div></div>
-    <div class="pe-tile"><div class="k">vs 20-day</div><div class="v">{r['vs_ma'] * 100:+.0f}%</div><div class="s">{rel} its average</div></div>
+    <div class="pe-tile"><div class="k">20-day avg</div><div class="v">{r['vix_ma20']:.1f}</div><div class="s">{rel} · {r['vs_ma'] * 100:+.0f}%</div></div>
     <div class="pe-tile"><div class="k">Daily move</div><div class="v">{r['daily']:.2f}%</div><div class="s">VIX ÷ 16</div></div>
   </div>
   <div style="padding:12px 14px;background:{action_bg};color:{action_fg};font-weight:800;font-size:15px;">
@@ -352,10 +367,12 @@ def render_vix_regime():
         st.markdown(
             """
 - **Calm** (VIX under 16): premium is thin. Be selective or size smaller.
-- **Normal** (16 to 22) and not spiking: normal size. A 0.3–0.5% credit on capital used is the target.
-- **Elevated** (22 to 28): half size. The credit is richer because the expected move is larger.
+- **Normal** (16 to 22) and VIX at or below its 20-day average: normal size. A 0.3–0.5% credit on capital used is the target.
+- **Normal but above the 20-day average:** half size. Volatility is expanding.
+- **Elevated** (22 to 28) and at or below the 20-day average: half size.
+- **Elevated and still above the 20-day average:** stand aside.
 - **High** (VIX over 28), or a **spike** (VIX up more than 25% in 5 sessions): no new short premium.
-- Selling premium loses money when volatility rises. This filter cuts size when that risk is higher.
+- The 20-day average is the expansion check. Above it, step down one size. A spike or VIX over 28 still means stand aside either way.
 - Trend line is SPY versus its 200-day average. A bear trend is another reason to skip new short puts.
             """
         )
