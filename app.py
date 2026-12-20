@@ -100,52 +100,133 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-net_pl = None
-try:
-    sheet_url = "https://docs.google.com/spreadsheets/d/12fMiQ_jm8u-QrctfrkXiw1JDbMNyvIX1oTxR_8BnjkQ/export?format=csv&gid=0"
-    df = pd.read_csv(sheet_url, header=None, nrows=5)
-    for _, row in df.iterrows():
-        for val in row:
-            if isinstance(val, str) and "$" in val and "," in val:
-                try:
-                    net_pl = float(val.replace("$", "").replace(",", ""))
-                    break
-                except Exception:
-                    pass
-        if net_pl:
-            break
-except Exception:
-    pass
+PERF_SHEET_ID = "12fMiQ_jm8u-QrctfrkXiw1JDbMNyvIX1oTxR_8BnjkQ"
+PERF_TAB_GID = "1080231981"  # "ProbEdge vs SPY" tab, refreshed from the Trade Journal after the close
 
-if net_pl is not None:
-    st.markdown(f'<div style="font-family:Georgia,serif;font-size:13px;color:#1a1f24;text-align:center;margin:4px 0 8px;">Realized net P/L from Trade Journal: <b>${net_pl:,.2f}</b></div>', unsafe_allow_html=True)
+
+@st.cache_data(ttl=900, show_spinner=False)
+def load_perf_tab():
+    """Read the 'ProbEdge vs SPY' tab (money-risked returns) from the Investments sheet."""
+    url = f"https://docs.google.com/spreadsheets/d/{PERF_SHEET_ID}/export?format=csv&gid={PERF_TAB_GID}"
+    raw = pd.read_csv(url, header=None, dtype=str, keep_default_na=False)
+    grid = raw.fillna("").astype(str).values.tolist()
+
+    def num(x):
+        try:
+            return float(str(x).replace("$", "").replace(",", "").replace("%", "").strip())
+        except Exception:
+            return None
+
+    net_pl, as_of = None, None
+    hz_hdr = daily_hdr = None
+    for i, r in enumerate(grid):
+        key = r[0].strip() if r else ""
+        if key == "Realized net P/L" and len(r) > 1:
+            net_pl = num(r[1])
+        elif key == "As of" and len(r) > 1:
+            as_of = r[1].strip()
+        elif key == "Horizon" and hz_hdr is None:
+            hz_hdr = i
+        elif key == "date" and daily_hdr is None:
+            daily_hdr = i
+
+    horizons = {}
+    if hz_hdr is not None:
+        cols = [c.strip() for c in grid[hz_hdr]]
+        for r in grid[hz_hdr + 1:]:
+            if not r or not r[0].strip():
+                break
+            rec = dict(zip(cols, [c.strip() for c in r]))
+            horizons[rec.get("Horizon", "")] = rec
+
+    daily = pd.DataFrame()
+    if daily_hdr is not None:
+        cols = [c.strip() for c in grid[daily_hdr]]
+        body = [r for r in grid[daily_hdr + 1:] if r and r[0].strip()]
+        daily = pd.DataFrame(body, columns=cols[:len(body[0])] if body else cols)
+        if not daily.empty:
+            daily["date"] = pd.to_datetime(daily["date"], errors="coerce")
+            for c in cols[1:]:
+                if c in daily.columns:
+                    daily[c] = pd.to_numeric(daily[c], errors="coerce")
+            daily = daily.dropna(subset=["date"]).set_index("date").sort_index()
+    return {"net_pl": net_pl, "as_of": as_of, "horizons": horizons, "daily": daily}
+
+
+perf = None
+try:
+    perf = load_perf_tab()
+except Exception:
+    perf = None
+
+if perf and perf.get("net_pl") is not None:
+    st.markdown(f'<div style="font-family:Georgia,serif;font-size:13px;color:#1a1f24;text-align:center;margin:4px 0 8px;">Realized net P/L from Trade Journal: <b>${perf["net_pl"]:,.2f}</b></div>', unsafe_allow_html=True)
+else:
+    st.caption("Realized net P/L from Trade Journal: temporarily unavailable.")
 
 spy_data = yf.download("SPY", period="2y", progress=False, auto_adjust=True)
 if spy_data is None or spy_data.empty:
     st.info("SPY data temporarily unavailable.")
+elif not perf or not perf.get("horizons"):
+    st.info("ProbEdge performance data temporarily unavailable.")
 else:
     spy = spy_data["Close"].squeeze().dropna()
-    horizons = [("1 Week", 5), ("1 Month", 21), ("3 Months", 63), ("6 Months", 126), ("1 Year", 252)]
+    hz_rows = perf["horizons"]
+    # True windows: look back exactly N trading days (iloc[-1 - N]).
+    horizons = [("1W", "1 Week", 5), ("1M", "1 Month", 21), ("3M", "3 Months", 63), ("6M", "6 Months", 126), ("1Y", "1 Year", 252)]
     rows = []
-    for label, days in horizons:
-        if len(spy) > days:
-            spy_ret = (spy.iloc[-1] / spy.iloc[-days] - 1) * 100
-            pe_ret = 0.0
-            delta = pe_ret - spy_ret
-            rows.append({"Horizon": label, "ProbEdge": f"{pe_ret:+.1f}", "SPY": f"{spy_ret:+.1f}", "Delta": f"{delta:+.1f}"})
+    notes = []
+    for key, label, days in horizons:
+        rec = hz_rows.get(key)
+        spy_live = (spy.iloc[-1] / spy.iloc[-1 - days] - 1) * 100 if len(spy) > days else None
+        pe = None
+        if rec is not None:
+            try:
+                pe = float(rec.get("ProbEdge % (money risked)", ""))
+            except Exception:
+                pe = None
+        if pe is None:
+            rows.append({"Horizon": label, "ProbEdge": "n/a", "SPY": f"{spy_live:+.1f}" if spy_live is not None else "n/a", "Delta": "n/a"})
+            continue
+        since_start = rec.get("Note", "").lower().startswith("since start")
+        if since_start:
+            try:
+                spy_cmp = float(rec.get("SPY %", ""))
+            except Exception:
+                spy_cmp = None
+            tag = " (since start)"
+            notes.append(f"{label}: since start, window begins before Trade Journal history.")
         else:
-            rows.append({"Horizon": label, "ProbEdge": "—", "SPY": "—", "Delta": "—"})
+            spy_cmp = spy_live
+            tag = ""
+        delta = pe - spy_cmp if spy_cmp is not None else None
+        rows.append({
+            "Horizon": label,
+            "ProbEdge": f"{pe:+.1f}{tag}",
+            "SPY": (f"{spy_cmp:+.1f}{tag}" if spy_cmp is not None else "n/a"),
+            "Delta": (f"{delta:+.1f}{tag}" if delta is not None else "n/a"),
+        })
 
-    st.markdown('<div style="font-family:Georgia,serif;font-size:12px;color:#5e6b75;margin:2px 0 6px;text-align:center;">Delta = ProbEdge return minus SPY return (points). Positive = outperformance.</div>', unsafe_allow_html=True)
+    st.markdown('<div style="font-family:Georgia,serif;font-size:12px;color:#5e6b75;margin:2px 0 6px;text-align:center;">Returns on money risked (Trade Journal Risk $). Delta = ProbEdge return minus SPY return (points). Positive = outperformance.</div>', unsafe_allow_html=True)
     st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+    for n in notes:
+        st.markdown(f'<div style="font-family:Georgia,serif;font-size:11.5px;color:#5e6b75;text-align:center;">{n}</div>', unsafe_allow_html=True)
 
     fig = go.Figure()
-    fig.add_trace(go.Scatter(x=spy.index, y=(spy / spy.iloc[0] - 1) * 100, name="SPY", line=dict(color="#5e6b75", width=1.5)))
-    fig.add_trace(go.Scatter(x=spy.index, y=[0]*len(spy), name="ProbEdge", line=dict(color="#00c853", width=2)))
+    daily = perf.get("daily")
+    if daily is not None and not daily.empty and "cum_return_pct_money_risked" in daily.columns:
+        start = daily.index[0]
+        spy_c = spy[spy.index >= start]
+        if spy_c.empty:
+            spy_c = spy
+        fig.add_trace(go.Scatter(x=spy_c.index, y=(spy_c / spy_c.iloc[0] - 1) * 100, name="SPY", line=dict(color="#5e6b75", width=1.5)))
+        fig.add_trace(go.Scatter(x=daily.index, y=daily["cum_return_pct_money_risked"], name="ProbEdge (money risked)", line=dict(color="#00c853", width=2)))
+    else:
+        fig.add_trace(go.Scatter(x=spy.index, y=(spy / spy.iloc[0] - 1) * 100, name="SPY", line=dict(color="#5e6b75", width=1.5)))
     fig.update_layout(height=340, margin=dict(l=8, r=8, t=8, b=8), legend=dict(orientation="h", y=1.02), yaxis_title="Return (pts)", plot_bgcolor="#ffffff", paper_bgcolor="#ffffff", font=dict(family="Georgia, serif"))
     st.plotly_chart(fig, use_container_width=True)
 
-st.caption("Performance numbers will update fully once the Investments bot pushes the daily cumulative series from the Trade Journal. Current net P/L is shown above when available.")
+st.caption("ProbEdge returns are realized P/L divided by average money risked, from the Investments Trade Journal. Updated after the close." + (f" Data as of: {perf['as_of']}." if perf and perf.get("as_of") else ""))
 
 with st.expander("Research studies", expanded=False):
     st.markdown("**MA Cross Study** and **Crash Dip-Buy Study** remain available here.")
