@@ -176,6 +176,9 @@ else:
     horizons = [("1W", "1 Week", 5), ("1M", "1 Month", 21), ("3M", "3 Months", 63), ("6M", "6 Months", 126), ("1Y", "1 Year", 252)]
     rows = []
     notes = []
+    avg_vals = []  # (ProbEdge, SPY, Delta) unrounded, for the Average row
+    since_start_counted = False
+    since_start_skipped = False
     for key, label, days in horizons:
         rec = hz_rows.get(key)
         spy_live = (spy.iloc[-1] / spy.iloc[-1 - days] - 1) * 100 if len(spy) > days else None
@@ -188,6 +191,14 @@ else:
         if pe is None:
             rows.append({"Horizon": label, "ProbEdge": "n/a", "SPY": f"{spy_live:+.1f}" if spy_live is not None else "n/a", "Delta": "n/a"})
             continue
+        # Unrounded ProbEdge: realized P/L / average money risked, when the tab has both.
+        try:
+            pl_usd = float(rec.get("Realized P/L $", ""))
+            risk_usd = float(rec.get("Avg money risked $", ""))
+            if risk_usd:
+                pe = pl_usd / risk_usd * 100
+        except Exception:
+            pass
         since_start = rec.get("Note", "").lower().startswith("since start")
         if since_start:
             try:
@@ -206,9 +217,29 @@ else:
             "SPY": (f"{spy_cmp:+.1f}{tag}" if spy_cmp is not None else "n/a"),
             "Delta": (f"{delta:+.1f}{tag}" if delta is not None else "n/a"),
         })
+        if delta is not None:
+            if since_start and since_start_counted:
+                since_start_skipped = True  # same since-start result shown on two rows: count it once
+            else:
+                avg_vals.append((pe, spy_cmp, delta))
+                if since_start:
+                    since_start_counted = True
+
+    if avg_vals:
+        n_avg = len(avg_vals)
+        avg_pe = sum(v[0] for v in avg_vals) / n_avg
+        avg_spy = sum(v[1] for v in avg_vals) / n_avg
+        avg_delta = sum(v[2] for v in avg_vals) / n_avg
+        rows.append({
+            "Horizon": "Average (since start counted once)" if since_start_skipped else "Average",
+            "ProbEdge": f"{avg_pe:+.1f}",
+            "SPY": f"{avg_spy:+.1f}",
+            "Delta": f"{avg_delta:+.1f}",
+        })
 
     st.markdown('<div style="font-family:Georgia,serif;font-size:12px;color:#5e6b75;margin:2px 0 6px;text-align:center;">Returns on money risked (Trade Journal Risk $). Delta = ProbEdge return minus SPY return (points). Positive = outperformance.</div>', unsafe_allow_html=True)
-    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True,
+                 column_config={"Horizon": st.column_config.TextColumn("Horizon", width="medium")})
     for n in notes:
         st.markdown(f'<div style="font-family:Georgia,serif;font-size:11.5px;color:#5e6b75;text-align:center;">{n}</div>', unsafe_allow_html=True)
 
