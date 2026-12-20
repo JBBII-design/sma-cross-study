@@ -6,21 +6,46 @@ from datetime import date, timedelta
 
 st.set_page_config(page_title="ProbEdge", layout="centered")
 
-# Newspaper banner
-today = date.today()
-d28 = today + timedelta(days=28)
-d45 = today + timedelta(days=45)
-st.markdown(f"""
-<div style="font-family:Georgia,'Times New Roman',serif;border-top:2px solid #1a1f24;border-bottom:2px solid #1a1f24;padding:12px 4px 14px;margin:4px 0 16px;text-align:center;background:#fff;">
-  <div style="font-size:11px;letter-spacing:2.5px;color:#5e6b75;text-transform:uppercase;font-weight:600;">Prob Edge · Target Expirations</div>
-  <div style="font-size:28px;font-weight:700;color:#1a1f24;line-height:1.1;margin-top:4px;">{d28.strftime('%B %-d')} – {d45.strftime('%B %-d, %Y')}</div>
-  <div style="font-size:13px;color:#5e6b75;margin-top:4px;">28–45 DTE window · nearest Friday expirations</div>
+st.markdown("""
+<div style="font-family:Georgia,'Times New Roman',serif;text-align:center;padding:8px 0 4px;border-bottom:3px double #1a1f24;margin-bottom:6px;">
+  <div style="font-size:42px;font-weight:700;letter-spacing:1px;color:#1a1f24;line-height:1;">ProbEdge</div>
 </div>
 """, unsafe_allow_html=True)
 
-# VIX regime (simple version)
+today = date.today()
+st.markdown(f"""
+<div style="font-family:Georgia,serif;text-align:center;font-size:14px;color:#1a1f24;padding:6px 0 10px;border-bottom:1px solid #1a1f24;margin-bottom:14px;">
+  {today.strftime('%A, %B %-d, %Y')}
+</div>
+""", unsafe_allow_html=True)
+
 try:
-    vix = yf.download("^VIX", period="30d", progress=False, auto_adjust=True)
+    rsp = yf.download("RSP", period="60d", progress=False, auto_adjust=True)
+    spy = yf.download("SPY", period="60d", progress=False, auto_adjust=True)
+    if rsp is not None and spy is not None and not rsp.empty and not spy.empty:
+        rsp_c = rsp["Close"].squeeze()
+        spy_c = spy["Close"].squeeze()
+        common = rsp_c.index.intersection(spy_c.index)
+        ratio = (rsp_c.loc[common] / spy_c.loc[common]).dropna()
+        if len(ratio) >= 20:
+            breadth_chg = (ratio.iloc[-1] / ratio.iloc[-20] - 1) * 100
+            breadth_label = "Broad" if breadth_chg >= 0 else "Narrow"
+            st.markdown(f"""
+<div style="font-family:Georgia,serif;border-top:1px solid #c5cdd4;border-bottom:1px solid #c5cdd4;padding:10px 4px;margin:0 0 12px;text-align:center;">
+  <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">Market Breadth</div>
+  <div style="font-size:20px;font-weight:700;color:#1a1f24;margin-top:2px;">RSP/SPY · {breadth_label}</div>
+  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">20-day relative {breadth_chg:+.1f} pts</div>
+</div>
+""", unsafe_allow_html=True)
+        else:
+            st.caption("Market breadth: insufficient data.")
+    else:
+        st.caption("Market breadth: data temporarily unavailable.")
+except Exception:
+    st.caption("Market breadth: temporarily unavailable.")
+
+try:
+    vix = yf.download("^VIX", period="40d", progress=False, auto_adjust=True)
     if vix is not None and not vix.empty:
         vix_now = float(vix["Close"].iloc[-1])
         vix_ma = float(vix["Close"].rolling(20).mean().iloc[-1])
@@ -32,61 +57,65 @@ try:
             action = "Half size"
         else:
             action = "Stand aside"
+        expanding = "Expanding" if vix_now > vix_ma else "Contained"
         st.markdown(f"""
-<div style="font-family:Georgia,serif;border:1px solid #c5cdd4;padding:10px;margin:0 0 14px;text-align:center;">
-  <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">Regime</div>
+<div style="font-family:Georgia,serif;border-top:1px solid #c5cdd4;border-bottom:1px solid #c5cdd4;padding:10px 4px;margin:0 0 14px;text-align:center;">
+  <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">VIX Regime</div>
   <div style="font-size:22px;font-weight:700;color:#1a1f24;margin-top:2px;">VIX {vix_now:.1f} · {action}</div>
-  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">20-day avg {vix_ma:.1f}</div>
+  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">20-day avg {vix_ma:.1f} · {expanding}</div>
 </div>
 """, unsafe_allow_html=True)
-except Exception:
-    st.caption("Regime data temporarily unavailable.")
-
-# Mode selector
-MODES = ["Performance", "MA Cross Study", "Crash Dip-Buy Study"]
-mode = st.segmented_control("View", MODES, default=MODES[0], key="mode", label_visibility="collapsed") or MODES[0]
-
-if mode == "Performance":
-    st.markdown("""
-<div style="font-family:Georgia,serif;border-top:1px solid #c5cdd4;border-bottom:1px solid #c5cdd4;padding:8px 4px;margin:4px 0 12px;text-align:center;">
-  <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">ProbEdge vs SPY</div>
-</div>
-""", unsafe_allow_html=True)
-
-    spy = yf.download("SPY", period="2y", progress=False, auto_adjust=True)
-    if spy is None or spy.empty:
-        st.info("SPY data temporarily unavailable.")
     else:
-        spy = spy["Close"].squeeze().dropna()
-        user_ret = pd.Series(0.0, index=spy.index)
+        st.caption("VIX regime: data temporarily unavailable.")
+except Exception:
+    st.caption("VIX regime: temporarily unavailable.")
 
-        horizons = [("1 Week", 5), ("1 Month", 21), ("3 Months", 63), ("6 Months", 126), ("1 Year", 252)]
-        rows = []
-        for label, days in horizons:
-            if len(spy) > days:
-                spy_ret = (spy.iloc[-1] / spy.iloc[-days] - 1) * 100
-                u_ret = 0.0
-                delta = u_ret - spy_ret
-                rows.append({"Horizon": label, "ProbEdge": f"{u_ret:+.1f}", "SPY": f"{spy_ret:+.1f}", "Delta": f"{delta:+.1f}"})
-            else:
-                rows.append({"Horizon": label, "ProbEdge": "—", "SPY": "—", "Delta": "—"})
+d28 = today + timedelta(days=28)
+d45 = today + timedelta(days=45)
+st.markdown(f"""
+<div style="font-family:Georgia,serif;border-top:1px solid #c5cdd4;border-bottom:1px solid #c5cdd4;padding:8px 4px;margin:0 0 16px;text-align:center;">
+  <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">Target Expirations</div>
+  <div style="font-size:18px;font-weight:700;color:#1a1f24;margin-top:2px;">{d28.strftime('%B %-d')} – {d45.strftime('%B %-d')}</div>
+  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">28–45 DTE window</div>
+</div>
+""", unsafe_allow_html=True)
 
-        st.markdown('<div style="font-family:Georgia,serif;font-size:13px;color:#5e6b75;margin:4px 0 8px;">Delta = ProbEdge return minus SPY return (points). Positive = outperformance.</div>', unsafe_allow_html=True)
-        st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+st.markdown("""
+<div style="font-family:Georgia,serif;border-top:2px solid #1a1f24;border-bottom:1px solid #1a1f24;padding:8px 4px;margin:8px 0 12px;text-align:center;">
+  <div style="font-size:13px;letter-spacing:1px;color:#1a1f24;text-transform:uppercase;font-weight:600;">ProbEdge vs SPY</div>
+</div>
+""", unsafe_allow_html=True)
 
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(x=spy.index, y=(spy / spy.iloc[0] - 1) * 100, name="SPY", line=dict(color="#5e6b75", width=1.5)))
-        fig.add_trace(go.Scatter(x=spy.index, y=user_ret, name="ProbEdge", line=dict(color="#00c853", width=2)))
-        fig.update_layout(height=360, margin=dict(l=8, r=8, t=8, b=8), legend=dict(orientation="h"), yaxis_title="Return (pts)", plot_bgcolor="#ffffff", paper_bgcolor="#ffffff", font=dict(family="Georgia, serif"))
-        st.plotly_chart(fig, use_container_width=True)
-        st.caption("Updates at 4pm close. ProbEdge series populates from the Investments bot.")
-
-elif mode == "MA Cross Study":
-    st.markdown('<div style="font-family:Georgia,serif;font-size:15px;color:#1a1f24;margin:8px 0;">MA Cross Study</div>', unsafe_allow_html=True)
-    st.info("The original MA Cross Study is available here. Full historical signals and charts will load once the complete study module is restored.")
-
+spy_data = yf.download("SPY", period="2y", progress=False, auto_adjust=True)
+if spy_data is None or spy_data.empty:
+    st.info("SPY data temporarily unavailable.")
 else:
-    st.markdown('<div style="font-family:Georgia,serif;font-size:15px;color:#1a1f24;margin:8px 0;">Crash Dip-Buy Study</div>', unsafe_allow_html=True)
-    st.info("The Crash Dip-Buy Study is available here. Full backtest and trade log will load once the complete study module is restored.")
+    spy = spy_data["Close"].squeeze().dropna()
+    user_ret = pd.Series(0.0, index=spy.index)
 
-st.markdown('<div style="text-align:center;color:#5e6b75;font-size:12px;margin-top:2rem;font-family:Georgia,serif;">Prob Edge · Research only, not investment advice.</div>', unsafe_allow_html=True)
+    horizons = [("1 Week", 5), ("1 Month", 21), ("3 Months", 63), ("6 Months", 126), ("1 Year", 252)]
+    rows = []
+    for label, days in horizons:
+        if len(spy) > days:
+            spy_ret = (spy.iloc[-1] / spy.iloc[-days] - 1) * 100
+            u_ret = 0.0
+            delta = u_ret - spy_ret
+            rows.append({"Horizon": label, "ProbEdge": f"{u_ret:+.1f}", "SPY": f"{spy_ret:+.1f}", "Delta": f"{delta:+.1f}"})
+        else:
+            rows.append({"Horizon": label, "ProbEdge": "—", "SPY": "—", "Delta": "—"})
+
+    st.markdown('<div style="font-family:Georgia,serif;font-size:12px;color:#5e6b75;margin:2px 0 6px;text-align:center;">Delta = ProbEdge return minus SPY return (points). Positive = outperformance.</div>', unsafe_allow_html=True)
+    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=spy.index, y=(spy / spy.iloc[0] - 1) * 100, name="SPY", line=dict(color="#5e6b75", width=1.5)))
+    fig.add_trace(go.Scatter(x=spy.index, y=user_ret, name="ProbEdge", line=dict(color="#00c853", width=2)))
+    fig.update_layout(height=340, margin=dict(l=8, r=8, t=8, b=8), legend=dict(orientation="h", y=1.02), yaxis_title="Return (pts)", plot_bgcolor="#ffffff", paper_bgcolor="#ffffff", font=dict(family="Georgia, serif"))
+    st.plotly_chart(fig, use_container_width=True)
+
+st.caption("Updates at 4pm close. ProbEdge series populates from the Investments bot Trade Journal.")
+
+with st.expander("Research studies", expanded=False):
+    st.markdown("**MA Cross Study** and **Crash Dip-Buy Study** remain available here.")
+
+st.markdown('<div style="text-align:center;color:#5e6b75;font-size:11px;margin-top:1.5rem;font-family:Georgia,serif;border-top:1px solid #c5cdd4;padding-top:8px;">ProbEdge · Research only, not investment advice.</div>', unsafe_allow_html=True)
