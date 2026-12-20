@@ -164,7 +164,7 @@ if perf and perf.get("net_pl") is not None:
 else:
     st.caption("Realized net P/L from Trade Journal: temporarily unavailable.")
 
-spy_data = yf.download("SPY", period="2y", progress=False, auto_adjust=True)
+spy_data = yf.download("SPY", period="max", progress=False, auto_adjust=True)  # full dividend-adjusted history for 5Y-25Y chart ranges
 if spy_data is None or spy_data.empty:
     st.info("SPY data temporarily unavailable.")
 elif not perf or not perf.get("horizons"):
@@ -243,19 +243,50 @@ else:
     for n in notes:
         st.markdown(f'<div style="font-family:Georgia,serif;font-size:11.5px;color:#5e6b75;text-align:center;">{n}</div>', unsafe_allow_html=True)
 
-    fig = go.Figure()
     daily = perf.get("daily")
-    if daily is not None and not daily.empty and "cum_return_pct_money_risked" in daily.columns:
-        start = daily.index[0]
-        spy_c = spy[spy.index >= start]
-        if spy_c.empty:
-            spy_c = spy
-        fig.add_trace(go.Scatter(x=spy_c.index, y=(spy_c / spy_c.iloc[0] - 1) * 100, name="SPY", line=dict(color="#5e6b75", width=1.5)))
-        fig.add_trace(go.Scatter(x=daily.index, y=daily["cum_return_pct_money_risked"], name="ProbEdge (money risked)", line=dict(color="#00c853", width=2)))
+    # Fixed chart ranges (trading-day lookbacks, same convention as the horizon table). No interactive zoom or pan.
+    chart_ranges = [("1W", 5), ("1M", 21), ("3M", 63), ("6M", 126), ("1Y", 252), ("5Y", 1260), ("10Y", 2520), ("25Y", 6300)]
+    range_keys = [k for k, _ in chart_ranges]
+    sel = st.segmented_control("Chart range", range_keys, default="1Y", key="pe_chart_range", label_visibility="collapsed") or "1Y"
+    n_back = dict(chart_ranges)[sel]
+    end_dt = spy.index[-1]
+    if len(spy) > n_back:
+        range_start = spy.index[-1 - n_back]
+        range_limited = False
     else:
-        fig.add_trace(go.Scatter(x=spy.index, y=(spy / spy.iloc[0] - 1) * 100, name="SPY", line=dict(color="#5e6b75", width=1.5)))
-    fig.update_layout(height=340, margin=dict(l=8, r=8, t=8, b=8), legend=dict(orientation="h", y=1.02), yaxis_title="Return (pts)", plot_bgcolor="#ffffff", paper_bgcolor="#ffffff", font=dict(family="Georgia, serif"))
-    st.plotly_chart(fig, use_container_width=True)
+        range_start = spy.index[0]
+        range_limited = True
+    spy_r = spy[spy.index >= range_start]
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=spy_r.index, y=(spy_r / spy_r.iloc[0] - 1) * 100, name="SPY", line=dict(color="#5e6b75", width=1.5),
+                             hoverinfo="skip"))
+    chart_note = ""
+    if daily is not None and not daily.empty and "cum_return_pct_money_risked" in daily.columns:
+        pe = daily["cum_return_pct_money_risked"].dropna()
+        pe_start = pe.index[0]
+        if range_start >= pe_start:
+            # Both series exist at the range start: rebase both to the range start.
+            prior = pe[pe.index <= range_start]
+            base_pe = float(prior.iloc[-1]) if len(prior) else float(pe.iloc[0])
+            pe_r = pe[pe.index >= range_start]
+            fig.add_trace(go.Scatter(x=pe_r.index, y=((1 + pe_r / 100) / (1 + base_pe / 100) - 1) * 100,
+                                     name="ProbEdge (money risked)", line=dict(color="#00c853", width=2), hoverinfo="skip"))
+            chart_note = f"{sel}: both lines rebased to 0 at the {range_start:%b %-d, %Y} close."
+        else:
+            # Range starts before ProbEdge history: SPY rebased to the range start; ProbEdge starts at 0 on its own first day.
+            fig.add_trace(go.Scatter(x=pe.index, y=pe.values, name="ProbEdge (money risked)", line=dict(color="#00c853", width=2), hoverinfo="skip"))
+            chart_note = (f"{sel}: SPY rebased to 0 at the {range_start:%b %-d, %Y} close. ProbEdge history starts "
+                          f"{pe_start:%b %-d, %Y}, so it is shown only from then, starting at 0 on its own basis.")
+    if range_limited:
+        chart_note += f" SPY history begins {spy.index[0]:%b %-d, %Y}."
+    fig.update_layout(height=340, margin=dict(l=8, r=8, t=8, b=8), legend=dict(orientation="h", y=1.02), yaxis_title="Return (pts)",
+                      plot_bgcolor="#ffffff", paper_bgcolor="#ffffff", font=dict(family="Georgia, serif"), dragmode=False)
+    fig.update_xaxes(fixedrange=True)
+    fig.update_yaxes(fixedrange=True)
+    st.plotly_chart(fig, use_container_width=True,
+                    config={"staticPlot": True, "displayModeBar": False, "scrollZoom": False, "doubleClick": False, "showTips": False})
+    if chart_note:
+        st.markdown(f'<div style="font-family:Georgia,serif;font-size:11.5px;color:#5e6b75;text-align:center;">{chart_note}</div>', unsafe_allow_html=True)
 
 st.caption("ProbEdge returns are realized P/L divided by average money risked, from the Investments Trade Journal. Updated after the close." + (f" Data as of: {perf['as_of']}." if perf and perf.get("as_of") else ""))
 
