@@ -1,1 +1,383 @@
-PLACEHOLDER_WILL_BE_REPLACED
+import streamlit as st
+import yfinance as yf
+import pandas as pd
+import plotly.graph_objects as go
+import requests
+from datetime import date, timedelta
+
+st.set_page_config(page_title="ProbEdge", layout="centered")
+
+st.markdown("""
+<div style="font-family:Georgia,'Times New Roman',serif;text-align:center;padding:8px 0 4px;border-bottom:3px double #1a1f24;margin-bottom:6px;">
+  <div style="display:flex;align-items:center;justify-content:center;gap:12px;">
+    <span role="img" aria-label="Bull" style="font-size:28px;line-height:1;filter:grayscale(1);">🐂</span>
+    <div style="font-size:42px;font-weight:700;letter-spacing:1px;color:#1a1f24;line-height:1;">ProbEdge</div>
+    <span role="img" aria-label="Bear" style="font-size:28px;line-height:1;filter:grayscale(1);display:inline-block;transform:scaleX(-1);">🐻</span>
+  </div>
+</div>
+""", unsafe_allow_html=True)
+
+today = date.today()
+st.markdown(f"""
+<div style="font-family:Georgia,serif;text-align:center;font-size:14px;color:#1a1f24;padding:6px 0 10px;border-bottom:1px solid #1a1f24;margin-bottom:14px;">
+  {today.strftime('%A, %B %-d, %Y')}
+</div>
+""", unsafe_allow_html=True)
+
+try:
+    rsp = yf.download("RSP", period="60d", progress=False, auto_adjust=True)
+    spy = yf.download("SPY", period="60d", progress=False, auto_adjust=True)
+    if rsp is not None and spy is not None and not rsp.empty and not spy.empty:
+        rsp_c = rsp["Close"].squeeze()
+        spy_c = spy["Close"].squeeze()
+        common = rsp_c.index.intersection(spy_c.index)
+        ratio = (rsp_c.loc[common] / spy_c.loc[common]).dropna()
+        if len(ratio) >= 20:
+            breadth_chg = float((ratio.iloc[-1] / ratio.iloc[-20] - 1) * 100)
+            # Label flips at 0: Broad when the 20-day RSP/SPY relative change is 0 or higher, Narrow when below 0.
+            breadth_label = "Broad" if breadth_chg >= 0 else "Narrow"
+            if breadth_label == "Narrow":
+                pts_to_flip = -breadth_chg
+                flip_line = f"Needs {pts_to_flip:+.1f} pts to turn Broad"
+                reason = "RSP lagged SPY over the last 20 days, so fewer stocks are carrying the market."
+            elif breadth_chg > 0:
+                pts_to_flip = -breadth_chg
+                flip_line = f"Needs {pts_to_flip:+.1f} pts to turn Narrow"
+                reason = "RSP kept pace with or beat SPY over the last 20 days, so participation is wide."
+            else:
+                flip_line = "Needs to slip below 0 pts to turn Narrow"
+                reason = "RSP kept pace with or beat SPY over the last 20 days, so participation is wide."
+            st.markdown(f"""
+<div style="font-family:Georgia,serif;border-top:1px solid #c5cdd4;border-bottom:1px solid #c5cdd4;padding:10px 4px;margin:0 0 12px;text-align:center;">
+  <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">Market Breadth</div>
+  <div style="font-size:20px;font-weight:700;color:#1a1f24;margin-top:2px;">{breadth_label}</div>
+  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">{flip_line}</div>
+  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">{reason}</div>
+</div>
+""", unsafe_allow_html=True)
+except Exception:
+    st.caption("Market breadth: temporarily unavailable.")
+
+try:
+    vix = yf.download("^VIX", period="40d", progress=False, auto_adjust=True)
+    if vix is not None and not vix.empty:
+        # yfinance returns MultiIndex columns; squeeze Close to a Series so float() works.
+        vix_close = vix["Close"].squeeze()
+        if isinstance(vix_close, pd.DataFrame):
+            vix_close = vix_close.iloc[:, 0]
+        vix_close = pd.to_numeric(vix_close, errors="coerce").dropna()
+        vix_now = float(vix_close.iloc[-1])
+        vix_ma = float(vix_close.rolling(20).mean().iloc[-1])
+        if vix_now < 16:
+            action = "Normal size"
+        elif vix_now < 22:
+            action = "Normal / Selective"
+        elif vix_now < 28:
+            action = "Half size"
+        else:
+            action = "Stand aside"
+        expanding = "Expanding" if vix_now > vix_ma else "Contained"
+        st.markdown(f"""
+<div style="font-family:Georgia,serif;border-top:1px solid #c5cdd4;border-bottom:1px solid #c5cdd4;padding:10px 4px;margin:0 0 12px;text-align:center;">
+  <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">VIX Regime</div>
+  <div style="font-size:22px;font-weight:700;color:#1a1f24;margin-top:2px;">VIX {vix_now:.1f} · {action}</div>
+  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">20-day avg {vix_ma:.1f} · {expanding}</div>
+</div>
+""", unsafe_allow_html=True)
+except Exception:
+    st.caption("VIX regime: temporarily unavailable.")
+
+try:
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    r = requests.get("https://production.dataviz.cnn.io/index/fearandgreed/graphdata", headers=headers, timeout=10)
+    if r.status_code == 200:
+        data = r.json()
+        score = data.get("fear_and_greed", {}).get("score")
+        rating = data.get("fear_and_greed", {}).get("rating", "").title()
+        if score is not None:
+            # Semicircle gauge: 0 = left (fear), 100 = right (greed). Inline SVG renders on iPhone.
+            gauge_score = max(0.0, min(100.0, float(score)))
+            needle_deg = -90.0 + (gauge_score / 100.0) * 180.0
+            if gauge_score < 25:
+                gauge_color = "#c0392b"
+            elif gauge_score < 45:
+                gauge_color = "#d35400"
+            elif gauge_score < 55:
+                gauge_color = "#7f8c8d"
+            elif gauge_score < 75:
+                gauge_color = "#27ae60"
+            else:
+                gauge_color = "#1e8449"
+            st.markdown(f"""
+<div style="font-family:Georgia,serif;border-top:1px solid #c5cdd4;border-bottom:1px solid #c5cdd4;padding:10px 4px;margin:0 0 14px;text-align:center;">
+  <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">Fear &amp; Greed</div>
+  <div style="margin-top:6px;line-height:0;">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 72" width="84" height="50" role="img" aria-label="Fear and Greed gauge">
+      <path d="M12 60 A48 48 0 0 1 108 60" fill="none" stroke="#e6eaee" stroke-width="10" stroke-linecap="round"/>
+      <path d="M12 60 A48 48 0 0 1 36.2 20.5" fill="none" stroke="#c0392b" stroke-width="10" stroke-linecap="butt"/>
+      <path d="M36.2 20.5 A48 48 0 0 1 60 12" fill="none" stroke="#e67e22" stroke-width="10"/>
+      <path d="M60 12 A48 48 0 0 1 83.8 20.5" fill="none" stroke="#95a5a6" stroke-width="10"/>
+      <path d="M83.8 20.5 A48 48 0 0 1 108 60" fill="none" stroke="#27ae60" stroke-width="10" stroke-linecap="round"/>
+      <g transform="rotate({needle_deg:.1f} 60 60)">
+        <line x1="60" y1="60" x2="60" y2="22" stroke="#1a1f24" stroke-width="2.4" stroke-linecap="round"/>
+      </g>
+      <circle cx="60" cy="60" r="4.2" fill="{gauge_color}"/>
+    </svg>
+  </div>
+  <div style="font-size:22px;font-weight:700;color:#1a1f24;margin-top:6px;">{score:.0f} · {rating}</div>
+</div>
+""", unsafe_allow_html=True)
+    else:
+        st.caption("Fear & Greed: temporarily unavailable.")
+except Exception:
+    st.caption("Fear & Greed: temporarily unavailable.")
+
+d28 = today + timedelta(days=28)
+d45 = today + timedelta(days=45)
+st.markdown(f"""
+<div style="font-family:Georgia,serif;border-top:1px solid #c5cdd4;border-bottom:1px solid #c5cdd4;padding:8px 4px;margin:0 0 16px;text-align:center;">
+  <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">Target Expirations</div>
+  <div style="font-size:18px;font-weight:700;color:#1a1f24;margin-top:2px;">{d28.strftime('%B %-d')} – {d45.strftime('%B %-d')}</div>
+  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">28–45 DTE window</div>
+</div>
+""", unsafe_allow_html=True)
+
+st.markdown("""
+<div style="font-family:Georgia,serif;border-top:2px solid #1a1f24;border-bottom:1px solid #1a1f24;padding:8px 4px;margin:8px 0 12px;text-align:center;">
+  <div style="font-size:13px;letter-spacing:1px;color:#1a1f24;text-transform:uppercase;font-weight:600;">ProbEdge vs SPY</div>
+</div>
+""", unsafe_allow_html=True)
+
+PERF_SHEET_ID = "12fMiQ_jm8u-QrctfrkXiw1JDbMNyvIX1oTxR_8BnjkQ"
+PERF_TAB_GID = "1080231981"  # "ProbEdge vs SPY" tab, refreshed from the Trade Journal after the close
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def load_perf_tab():
+    """Read the 'ProbEdge vs SPY' tab (money-risked returns) from the Investments sheet."""
+    url = f"https://docs.google.com/spreadsheets/d/{PERF_SHEET_ID}/export?format=csv&gid={PERF_TAB_GID}"
+    raw = pd.read_csv(url, header=None, dtype=str, keep_default_na=False)
+    grid = raw.fillna("").astype(str).values.tolist()
+
+    def num(x):
+        try:
+            return float(str(x).replace("$", "").replace(",", "").replace("%", "").strip())
+        except Exception:
+            return None
+
+    net_pl, as_of = None, None
+    hz_hdr = daily_hdr = None
+    for i, r in enumerate(grid):
+        key = r[0].strip() if r else ""
+        if key == "Realized net P/L" and len(r) > 1:
+            net_pl = num(r[1])
+        elif key == "As of" and len(r) > 1:
+            as_of = r[1].strip()
+        elif key == "Horizon" and hz_hdr is None:
+            hz_hdr = i
+        elif key == "date" and daily_hdr is None:
+            daily_hdr = i
+
+    horizons = {}
+    if hz_hdr is not None:
+        cols = [c.strip() for c in grid[hz_hdr]]
+        for r in grid[hz_hdr + 1:]:
+            if not r or not r[0].strip():
+                break
+            rec = dict(zip(cols, [c.strip() for c in r]))
+            horizons[rec.get("Horizon", "")] = rec
+
+    daily = pd.DataFrame()
+    if daily_hdr is not None:
+        cols = [c.strip() for c in grid[daily_hdr]]
+        body = [r for r in grid[daily_hdr + 1:] if r and r[0].strip()]
+        daily = pd.DataFrame(body, columns=cols[:len(body[0])] if body else cols)
+        if not daily.empty:
+            daily["date"] = pd.to_datetime(daily["date"], errors="coerce")
+            for c in cols[1:]:
+                if c in daily.columns:
+                    daily[c] = pd.to_numeric(daily[c], errors="coerce")
+            daily = daily.dropna(subset=["date"]).set_index("date").sort_index()
+    avg_money_risked = None
+    realized_pct = None
+    sheet_pct = None
+    # Since-start horizon rows already store Avg money risked $ with $ and commas; num() parses those.
+    for rec in horizons.values():
+        note = str(rec.get("Note", "")).lower()
+        if note.startswith("since start"):
+            avg_money_risked = num(rec.get("Avg money risked $", ""))
+            sheet_pct = num(rec.get("ProbEdge % (money risked)", ""))
+            if avg_money_risked:
+                break
+    if not avg_money_risked and daily_hdr is not None:
+        # Daily dollar columns keep thousands separators, so parse them from the raw grid.
+        cols = [c.strip() for c in grid[daily_hdr]]
+        if "avg_money_risked_since_start" in cols:
+            idx = cols.index("avg_money_risked_since_start")
+            for r in reversed(grid[daily_hdr + 1:]):
+                if r and r[0].strip() and len(r) > idx:
+                    avg_money_risked = num(r[idx])
+                    if avg_money_risked:
+                        break
+    if net_pl is not None and avg_money_risked:
+        realized_pct = net_pl / avg_money_risked * 100
+    elif sheet_pct is not None:
+        realized_pct = sheet_pct
+    elif daily is not None and not daily.empty and "cum_return_pct_money_risked" in daily.columns:
+        pct_series = daily["cum_return_pct_money_risked"].dropna()
+        if len(pct_series):
+            realized_pct = float(pct_series.iloc[-1])
+    return {
+        "net_pl": net_pl,
+        "as_of": as_of,
+        "horizons": horizons,
+        "daily": daily,
+        "avg_money_risked": avg_money_risked,
+        "realized_pct": realized_pct,
+    }
+
+
+perf = None
+try:
+    perf = load_perf_tab()
+except Exception:
+    perf = None
+
+if perf and perf.get("net_pl") is not None:
+    pct_html = ""
+    if perf.get("realized_pct") is not None:
+        pct_html = f' · <b>{perf["realized_pct"]:+.2f}%</b> of money risked'
+    st.markdown(f'<div style="font-family:Georgia,serif;font-size:13px;color:#1a1f24;text-align:center;margin:4px 0 8px;">Realized net P/L from Trade Journal: <b>${perf["net_pl"]:,.2f}</b>{pct_html}</div>', unsafe_allow_html=True)
+else:
+    st.caption("Realized net P/L from Trade Journal: temporarily unavailable.")
+
+spy_data = yf.download("SPY", period="max", progress=False, auto_adjust=True)  # full dividend-adjusted history for 5Y-25Y chart ranges
+if spy_data is None or spy_data.empty:
+    st.info("SPY data temporarily unavailable.")
+elif not perf or not perf.get("horizons"):
+    st.info("ProbEdge performance data temporarily unavailable.")
+else:
+    spy = spy_data["Close"].squeeze().dropna()
+    hz_rows = perf["horizons"]
+    # True windows: look back exactly N trading days (iloc[-1 - N]).
+    horizons = [("1W", "1 Week", 5), ("1M", "1 Month", 21), ("3M", "3 Months", 63), ("6M", "6 Months", 126), ("1Y", "1 Year", 252)]
+    rows = []
+    notes = []
+    avg_vals = []  # (ProbEdge, SPY, Delta) unrounded, for the Average row
+    since_start_counted = False
+    since_start_skipped = False
+    for key, label, days in horizons:
+        rec = hz_rows.get(key)
+        spy_live = (spy.iloc[-1] / spy.iloc[-1 - days] - 1) * 100 if len(spy) > days else None
+        pe = None
+        if rec is not None:
+            try:
+                pe = float(rec.get("ProbEdge % (money risked)", ""))
+            except Exception:
+                pe = None
+        if pe is None:
+            rows.append({"Horizon": label, "ProbEdge": "n/a", "SPY": f"{spy_live:+.1f}" if spy_live is not None else "n/a", "Delta": "n/a"})
+            continue
+        # Unrounded ProbEdge: realized P/L / average money risked, when the tab has both.
+        try:
+            pl_usd = float(rec.get("Realized P/L $", ""))
+            risk_usd = float(rec.get("Avg money risked $", ""))
+            if risk_usd:
+                pe = pl_usd / risk_usd * 100
+        except Exception:
+            pass
+        since_start = rec.get("Note", "").lower().startswith("since start")
+        if since_start:
+            try:
+                spy_cmp = float(rec.get("SPY %", ""))
+            except Exception:
+                spy_cmp = None
+            tag = " (since start)"
+            notes.append(f"{label}: since start, window begins before Trade Journal history.")
+        else:
+            spy_cmp = spy_live
+            tag = ""
+        delta = pe - spy_cmp if spy_cmp is not None else None
+        rows.append({
+            "Horizon": label,
+            "ProbEdge": f"{pe:+.1f}{tag}",
+            "SPY": (f"{spy_cmp:+.1f}{tag}" if spy_cmp is not None else "n/a"),
+            "Delta": (f"{delta:+.1f}{tag}" if delta is not None else "n/a"),
+        })
+        if delta is not None:
+            if since_start and since_start_counted:
+                since_start_skipped = True  # same since-start result shown on two rows: count it once
+            else:
+                avg_vals.append((pe, spy_cmp, delta))
+                if since_start:
+                    since_start_counted = True
+
+    if avg_vals:
+        n_avg = len(avg_vals)
+        avg_pe = sum(v[0] for v in avg_vals) / n_avg
+        avg_spy = sum(v[1] for v in avg_vals) / n_avg
+        avg_delta = sum(v[2] for v in avg_vals) / n_avg
+        rows.append({
+            "Horizon": "Average (since start counted once)" if since_start_skipped else "Average",
+            "ProbEdge": f"{avg_pe:+.1f}",
+            "SPY": f"{avg_spy:+.1f}",
+            "Delta": f"{avg_delta:+.1f}",
+        })
+
+    st.markdown('<div style="font-family:Georgia,serif;font-size:12px;color:#5e6b75;margin:2px 0 6px;text-align:center;">Returns on money risked (Trade Journal Risk $). Delta = ProbEdge return minus SPY return (points). Positive = outperformance.</div>', unsafe_allow_html=True)
+    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True,
+                 column_config={"Horizon": st.column_config.TextColumn("Horizon", width="medium")})
+    for n in notes:
+        st.markdown(f'<div style="font-family:Georgia,serif;font-size:11.5px;color:#5e6b75;text-align:center;">{n}</div>', unsafe_allow_html=True)
+
+    daily = perf.get("daily")
+    # Fixed chart ranges (trading-day lookbacks, same convention as the horizon table). No interactive zoom or pan.
+    chart_ranges = [("1W", 5), ("1M", 21), ("3M", 63), ("6M", 126), ("1Y", 252), ("5Y", 1260), ("10Y", 2520), ("25Y", 6300)]
+    range_keys = [k for k, _ in chart_ranges]
+    sel = st.segmented_control("Chart range", range_keys, default="1Y", key="pe_chart_range", label_visibility="collapsed") or "1Y"
+    n_back = dict(chart_ranges)[sel]
+    end_dt = spy.index[-1]
+    if len(spy) > n_back:
+        range_start = spy.index[-1 - n_back]
+        range_limited = False
+    else:
+        range_start = spy.index[0]
+        range_limited = True
+    spy_r = spy[spy.index >= range_start]
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=spy_r.index, y=(spy_r / spy_r.iloc[0] - 1) * 100, name="SPY", line=dict(color="#5e6b75", width=1.5),
+                             hoverinfo="skip"))
+    chart_note = ""
+    if daily is not None and not daily.empty and "cum_return_pct_money_risked" in daily.columns:
+        pe = daily["cum_return_pct_money_risked"].dropna()
+        pe_start = pe.index[0]
+        if range_start >= pe_start:
+            # Both series exist at the range start: rebase both to the range start.
+            prior = pe[pe.index <= range_start]
+            base_pe = float(prior.iloc[-1]) if len(prior) else float(pe.iloc[0])
+            pe_r = pe[pe.index >= range_start]
+            fig.add_trace(go.Scatter(x=pe_r.index, y=((1 + pe_r / 100) / (1 + base_pe / 100) - 1) * 100,
+                                     name="ProbEdge (money risked)", line=dict(color="#00c853", width=2), hoverinfo="skip"))
+            chart_note = f"{sel}: both lines rebased to 0 at the {range_start:%b %-d, %Y} close."
+        else:
+            # Range starts before ProbEdge history: SPY rebased to the range start; ProbEdge starts at 0 on its own first day.
+            fig.add_trace(go.Scatter(x=pe.index, y=pe.values, name="ProbEdge (money risked)", line=dict(color="#00c853", width=2), hoverinfo="skip"))
+            chart_note = (f"{sel}: SPY rebased to 0 at the {range_start:%b %-d, %Y} close. ProbEdge history starts "
+                          f"{pe_start:%b %-d, %Y}, so it is shown only from then, starting at 0 on its own basis.")
+    if range_limited:
+        chart_note += f" SPY history begins {spy.index[0]:%b %-d, %Y}."
+    fig.update_layout(height=340, margin=dict(l=8, r=8, t=8, b=8), legend=dict(orientation="h", y=1.02), yaxis_title="Return (pts)",
+                      plot_bgcolor="#ffffff", paper_bgcolor="#ffffff", font=dict(family="Georgia, serif"), dragmode=False)
+    fig.update_xaxes(fixedrange=True)
+    fig.update_yaxes(fixedrange=True)
+    st.plotly_chart(fig, use_container_width=True,
+                    config={"staticPlot": True, "displayModeBar": False, "scrollZoom": False, "doubleClick": False, "showTips": False})
+    if chart_note:
+        st.markdown(f'<div style="font-family:Georgia,serif;font-size:11.5px;color:#5e6b75;text-align:center;">{chart_note}</div>', unsafe_allow_html=True)
+
+st.caption("ProbEdge returns are realized P/L divided by average money risked, from the Investments Trade Journal. Updated after the close." + (f" Data as of: {perf['as_of']}." if perf and perf.get("as_of") else ""))
+
+with st.expander("Research studies", expanded=False):
+    st.markdown("**MA Cross Study** and **Crash Dip-Buy Study** remain available here.")
+
+st.markdown('<div style="text-align:center;color:#5e6b75;font-size:11px;margin-top:1.5rem;font-family:Georgia,serif;border-top:1px solid #c5cdd4;padding-top:8px;">ProbEdge · Research only, not investment advice.</div>', unsafe_allow_html=True)
