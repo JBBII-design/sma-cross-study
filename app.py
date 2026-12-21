@@ -29,13 +29,26 @@ try:
         common = rsp_c.index.intersection(spy_c.index)
         ratio = (rsp_c.loc[common] / spy_c.loc[common]).dropna()
         if len(ratio) >= 20:
-            breadth_chg = (ratio.iloc[-1] / ratio.iloc[-20] - 1) * 100
+            breadth_chg = float((ratio.iloc[-1] / ratio.iloc[-20] - 1) * 100)
+            # Label flips at 0: Broad when the 20-day RSP/SPY relative change is 0 or higher, Narrow when below 0.
             breadth_label = "Broad" if breadth_chg >= 0 else "Narrow"
+            if breadth_label == "Narrow":
+                pts_to_flip = -breadth_chg
+                flip_line = f"Needs {pts_to_flip:+.1f} pts to turn Broad"
+                reason = "RSP lagged SPY over the last 20 days, so fewer stocks are carrying the market."
+            elif breadth_chg > 0:
+                pts_to_flip = -breadth_chg
+                flip_line = f"Needs {pts_to_flip:+.1f} pts to turn Narrow"
+                reason = "RSP kept pace with or beat SPY over the last 20 days, so participation is wide."
+            else:
+                flip_line = "Needs to slip below 0 pts to turn Narrow"
+                reason = "RSP kept pace with or beat SPY over the last 20 days, so participation is wide."
             st.markdown(f"""
 <div style="font-family:Georgia,serif;border-top:1px solid #c5cdd4;border-bottom:1px solid #c5cdd4;padding:10px 4px;margin:0 0 12px;text-align:center;">
   <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">Market Breadth</div>
-  <div style="font-size:20px;font-weight:700;color:#1a1f24;margin-top:2px;">RSP/SPY · {breadth_label}</div>
-  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">20-day relative {breadth_chg:+.1f} pts</div>
+  <div style="font-size:20px;font-weight:700;color:#1a1f24;margin-top:2px;">{breadth_label}</div>
+  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">{flip_line}</div>
+  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">{reason}</div>
 </div>
 """, unsafe_allow_html=True)
 except Exception:
@@ -44,8 +57,13 @@ except Exception:
 try:
     vix = yf.download("^VIX", period="40d", progress=False, auto_adjust=True)
     if vix is not None and not vix.empty:
-        vix_now = float(vix["Close"].iloc[-1])
-        vix_ma = float(vix["Close"].rolling(20).mean().iloc[-1])
+        # yfinance returns MultiIndex columns; squeeze Close to a Series so float() works.
+        vix_close = vix["Close"].squeeze()
+        if isinstance(vix_close, pd.DataFrame):
+            vix_close = vix_close.iloc[:, 0]
+        vix_close = pd.to_numeric(vix_close, errors="coerce").dropna()
+        vix_now = float(vix_close.iloc[-1])
+        vix_ma = float(vix_close.rolling(20).mean().iloc[-1])
         if vix_now < 16:
             action = "Normal size"
         elif vix_now < 22:
@@ -73,10 +91,36 @@ try:
         score = data.get("fear_and_greed", {}).get("score")
         rating = data.get("fear_and_greed", {}).get("rating", "").title()
         if score is not None:
+            # Semicircle gauge: 0 = left (fear), 100 = right (greed). Inline SVG renders on iPhone.
+            gauge_score = max(0.0, min(100.0, float(score)))
+            needle_deg = -90.0 + (gauge_score / 100.0) * 180.0
+            if gauge_score < 25:
+                gauge_color = "#c0392b"
+            elif gauge_score < 45:
+                gauge_color = "#d35400"
+            elif gauge_score < 55:
+                gauge_color = "#7f8c8d"
+            elif gauge_score < 75:
+                gauge_color = "#27ae60"
+            else:
+                gauge_color = "#1e8449"
             st.markdown(f"""
 <div style="font-family:Georgia,serif;border-top:1px solid #c5cdd4;border-bottom:1px solid #c5cdd4;padding:10px 4px;margin:0 0 14px;text-align:center;">
-  <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">CNN Fear & Greed</div>
-  <div style="font-size:22px;font-weight:700;color:#1a1f24;margin-top:2px;">{score:.0f} · {rating}</div>
+  <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">Fear &amp; Greed</div>
+  <div style="margin-top:6px;line-height:0;">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 72" width="84" height="50" role="img" aria-label="Fear and Greed gauge">
+      <path d="M12 60 A48 48 0 0 1 108 60" fill="none" stroke="#e6eaee" stroke-width="10" stroke-linecap="round"/>
+      <path d="M12 60 A48 48 0 0 1 36.2 20.5" fill="none" stroke="#c0392b" stroke-width="10" stroke-linecap="butt"/>
+      <path d="M36.2 20.5 A48 48 0 0 1 60 12" fill="none" stroke="#e67e22" stroke-width="10"/>
+      <path d="M60 12 A48 48 0 0 1 83.8 20.5" fill="none" stroke="#95a5a6" stroke-width="10"/>
+      <path d="M83.8 20.5 A48 48 0 0 1 108 60" fill="none" stroke="#27ae60" stroke-width="10" stroke-linecap="round"/>
+      <g transform="rotate({needle_deg:.1f} 60 60)">
+        <line x1="60" y1="60" x2="60" y2="22" stroke="#1a1f24" stroke-width="2.4" stroke-linecap="round"/>
+      </g>
+      <circle cx="60" cy="60" r="4.2" fill="{gauge_color}"/>
+    </svg>
+  </div>
+  <div style="font-size:22px;font-weight:700;color:#1a1f24;margin-top:6px;">{score:.0f} · {rating}</div>
 </div>
 """, unsafe_allow_html=True)
     else:
@@ -150,7 +194,43 @@ def load_perf_tab():
                 if c in daily.columns:
                     daily[c] = pd.to_numeric(daily[c], errors="coerce")
             daily = daily.dropna(subset=["date"]).set_index("date").sort_index()
-    return {"net_pl": net_pl, "as_of": as_of, "horizons": horizons, "daily": daily}
+    avg_money_risked = None
+    realized_pct = None
+    sheet_pct = None
+    # Since-start horizon rows already store Avg money risked $ with $ and commas; num() parses those.
+    for rec in horizons.values():
+        note = str(rec.get("Note", "")).lower()
+        if note.startswith("since start"):
+            avg_money_risked = num(rec.get("Avg money risked $", ""))
+            sheet_pct = num(rec.get("ProbEdge % (money risked)", ""))
+            if avg_money_risked:
+                break
+    if not avg_money_risked and daily_hdr is not None:
+        # Daily dollar columns keep thousands separators, so parse them from the raw grid.
+        cols = [c.strip() for c in grid[daily_hdr]]
+        if "avg_money_risked_since_start" in cols:
+            idx = cols.index("avg_money_risked_since_start")
+            for r in reversed(grid[daily_hdr + 1:]):
+                if r and r[0].strip() and len(r) > idx:
+                    avg_money_risked = num(r[idx])
+                    if avg_money_risked:
+                        break
+    if net_pl is not None and avg_money_risked:
+        realized_pct = net_pl / avg_money_risked * 100
+    elif sheet_pct is not None:
+        realized_pct = sheet_pct
+    elif daily is not None and not daily.empty and "cum_return_pct_money_risked" in daily.columns:
+        pct_series = daily["cum_return_pct_money_risked"].dropna()
+        if len(pct_series):
+            realized_pct = float(pct_series.iloc[-1])
+    return {
+        "net_pl": net_pl,
+        "as_of": as_of,
+        "horizons": horizons,
+        "daily": daily,
+        "avg_money_risked": avg_money_risked,
+        "realized_pct": realized_pct,
+    }
 
 
 perf = None
@@ -160,7 +240,10 @@ except Exception:
     perf = None
 
 if perf and perf.get("net_pl") is not None:
-    st.markdown(f'<div style="font-family:Georgia,serif;font-size:13px;color:#1a1f24;text-align:center;margin:4px 0 8px;">Realized net P/L from Trade Journal: <b>${perf["net_pl"]:,.2f}</b></div>', unsafe_allow_html=True)
+    pct_html = ""
+    if perf.get("realized_pct") is not None:
+        pct_html = f' · <b>{perf["realized_pct"]:+.2f}%</b> of money risked'
+    st.markdown(f'<div style="font-family:Georgia,serif;font-size:13px;color:#1a1f24;text-align:center;margin:4px 0 8px;">Realized net P/L from Trade Journal: <b>${perf["net_pl"]:,.2f}</b>{pct_html}</div>', unsafe_allow_html=True)
 else:
     st.caption("Realized net P/L from Trade Journal: temporarily unavailable.")
 
