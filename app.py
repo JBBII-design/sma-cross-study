@@ -1,3 +1,6 @@
+import base64
+from pathlib import Path
+
 import streamlit as st
 import yfinance as yf
 import pandas as pd
@@ -7,12 +10,22 @@ from datetime import date, timedelta
 
 st.set_page_config(page_title="ProbEdge", layout="centered")
 
-st.markdown("""
+
+def _header_drawing(filename, alt):
+    path = Path(__file__).resolve().parent / "static" / filename
+    b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+    return (
+        f'<img src="data:image/png;base64,{b64}" alt="{alt}" width="68" height="68" '
+        'style="width:68px;height:68px;display:block;" />'
+    )
+
+
+st.markdown(f"""
 <div style="font-family:Georgia,'Times New Roman',serif;text-align:center;padding:8px 0 4px;border-bottom:3px double #1a1f24;margin-bottom:6px;">
   <div style="display:flex;align-items:center;justify-content:center;gap:12px;">
-    <span role="img" aria-label="Bull" style="font-size:28px;line-height:1;filter:grayscale(1);">🐂</span>
+    {_header_drawing("header-bull-left-bear-right.png", "Bull on the left, bear on the right")}
     <div style="font-size:42px;font-weight:700;letter-spacing:1px;color:#1a1f24;line-height:1;">ProbEdge</div>
-    <span role="img" aria-label="Bear" style="font-size:28px;line-height:1;filter:grayscale(1);display:inline-block;transform:scaleX(-1);">🐻</span>
+    {_header_drawing("header-bear-left-bull-right.png", "Bear on the left, bull on the right")}
   </div>
 </div>
 """, unsafe_allow_html=True)
