@@ -47,6 +47,73 @@ def _nearest_friday(d):
     return d + timedelta(days=days_until)
 
 
+def _easter_sunday(year):
+    """Anonymous Gregorian algorithm for Western Easter."""
+    a = year % 19
+    b = year // 100
+    c = year % 100
+    d = b // 4
+    e = b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i = c // 4
+    k = c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    day = ((h + l - 7 * m + 114) % 31) + 1
+    return date(year, month, day)
+
+
+def _is_friday_market_holiday(d):
+    """True when a Friday is a full NYSE holiday, including Saturday observances."""
+    if d.weekday() != 4:
+        return False
+    if d == _easter_sunday(d.year) - timedelta(days=2):
+        return True
+    fixed = {(1, 1), (6, 19), (7, 4), (12, 25)}
+    if (d.month, d.day) in fixed:
+        return True
+    nxt = d + timedelta(days=1)
+    return nxt.weekday() == 5 and (nxt.month, nxt.day) in fixed
+
+
+def _weekly_expiration(friday):
+    """Standard Friday weekly expiration, shifted to Thursday when Friday is a market holiday."""
+    if _is_friday_market_holiday(friday):
+        return friday - timedelta(days=1)
+    return friday
+
+
+def _next_friday_on_or_after(d):
+    return d + timedelta(days=(4 - d.weekday()) % 7)
+
+
+def _ladder_weekly_expiration(today):
+    """Weekly expiration closest to 28 DTE, rolled forward if it would be under 25 DTE."""
+    friday = _nearest_friday(today + timedelta(days=28))
+    expiration = _weekly_expiration(friday)
+    if (expiration - today).days < 25:
+        expiration = _weekly_expiration(friday + timedelta(days=7))
+    return expiration
+
+
+def _weekly_expirations_in_dte_window(today, dte_min=28, dte_max=45):
+    """Weekly option expirations whose DTE falls inside the inclusive window."""
+    start = today + timedelta(days=dte_min)
+    end = today + timedelta(days=dte_max)
+    friday = _next_friday_on_or_after(start - timedelta(days=1))
+    found = []
+    while friday <= end + timedelta(days=1):
+        expiration = _weekly_expiration(friday)
+        dte = (expiration - today).days
+        if dte_min <= dte <= dte_max:
+            found.append((expiration, dte))
+        friday += timedelta(days=7)
+    return found
+
+
 def _header_drawing(filename, alt):
     path = Path(__file__).resolve().parent / "static" / filename
     b64 = base64.b64encode(path.read_bytes()).decode("ascii")
@@ -209,16 +276,18 @@ try:
 except Exception:
     st.caption("Fear & Greed: temporarily unavailable.")
 
-d28 = today + timedelta(days=28)
-d45 = today + timedelta(days=45)
-ladder_friday = _nearest_friday(d28)
-ladder_dte = (ladder_friday - today).days
+ladder_exp = _ladder_weekly_expiration(today)
+ladder_dte = (ladder_exp - today).days
+weekly_window = _weekly_expirations_in_dte_window(today, 28, 45)
+weekly_bits = " · ".join(
+    f"{exp.strftime('%b %-d')} ({dte}d)" for exp, dte in weekly_window
+) or "none listed"
 st.markdown(f"""
 <div style="font-family:Georgia,serif;border-top:1px solid #c5cdd4;border-bottom:1px solid #c5cdd4;padding:8px 4px;margin:0 0 16px;text-align:center;">
   <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">Target Expirations</div>
-  <div style="font-size:18px;font-weight:700;color:#1a1f24;margin-top:2px;">{ladder_friday.strftime('%A, %B %-d')}</div>
-  <div style="font-size:13px;color:#1a1f24;margin-top:2px;">{ladder_dte} DTE · 4-week cash ladder</div>
-  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">28–45 DTE window: {d28.strftime('%B %-d')} – {d45.strftime('%B %-d')}</div>
+  <div style="font-size:18px;font-weight:700;color:#1a1f24;margin-top:2px;">{ladder_exp.strftime('%a, %b %-d')} · {ladder_dte} DTE</div>
+  <div style="font-size:13px;color:#1a1f24;margin-top:2px;">Weekly expiration · 4-week cash ladder</div>
+  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">Weekly expirations (28–45 DTE): {weekly_bits}</div>
 </div>
 """, unsafe_allow_html=True)
 
