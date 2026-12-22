@@ -11,6 +11,42 @@ from datetime import date, timedelta
 st.set_page_config(page_title="ProbEdge", layout="centered")
 
 
+def _yf_series(df, field):
+    """Return a 1-D numeric Series from a yfinance download, including MultiIndex columns."""
+    if df is None or getattr(df, "empty", True):
+        return pd.Series(dtype="float64")
+    cols = df.columns
+    block = None
+    if isinstance(cols, pd.MultiIndex):
+        level0 = cols.get_level_values(0)
+        level1 = cols.get_level_values(1) if cols.nlevels > 1 else []
+        if field in level0:
+            block = df[field]
+        elif field in level1:
+            block = df.xs(field, axis=1, level=1)
+    elif field in cols:
+        block = df[field]
+    if block is None:
+        return pd.Series(dtype="float64")
+    if isinstance(block, pd.DataFrame):
+        block = block.iloc[:, 0]
+    series = pd.to_numeric(block, errors="coerce")
+    if isinstance(series, pd.DataFrame):
+        series = series.iloc[:, 0]
+    return series.dropna()
+
+
+def _nearest_friday(d):
+    """Friday closest to date d. Ties cannot occur on a 7-day week."""
+    days_until = (4 - d.weekday()) % 7
+    days_since = (d.weekday() - 4) % 7
+    if days_until == 0:
+        return d
+    if days_since < days_until:
+        return d - timedelta(days=days_since)
+    return d + timedelta(days=days_until)
+
+
 def _header_drawing(filename, alt):
     path = Path(__file__).resolve().parent / "static" / filename
     b64 = base64.b64encode(path.read_bytes()).decode("ascii")
@@ -38,67 +74,95 @@ st.markdown(f"""
 """, unsafe_allow_html=True)
 
 try:
-    rsp = yf.download("RSP", period="60d", progress=False, auto_adjust=True)
-    spy = yf.download("SPY", period="60d", progress=False, auto_adjust=True)
-    if rsp is not None and spy is not None and not rsp.empty and not spy.empty:
-        rsp_c = rsp["Close"].squeeze()
-        spy_c = spy["Close"].squeeze()
-        common = rsp_c.index.intersection(spy_c.index)
-        ratio = (rsp_c.loc[common] / spy_c.loc[common]).dropna()
-        if len(ratio) >= 20:
-            breadth_chg = float((ratio.iloc[-1] / ratio.iloc[-20] - 1) * 100)
-            # Label flips at 0: Broad when the 20-day RSP/SPY relative change is 0 or higher, Narrow when below 0.
-            breadth_label = "Broad" if breadth_chg >= 0 else "Narrow"
-            if breadth_label == "Narrow":
-                pts_to_flip = -breadth_chg
-                flip_line = f"Needs {pts_to_flip:+.1f} pts to turn Broad"
-                reason = "RSP lagged SPY over the last 20 days, so fewer stocks are carrying the market."
-            elif breadth_chg > 0:
-                pts_to_flip = -breadth_chg
-                flip_line = f"Needs {pts_to_flip:+.1f} pts to turn Narrow"
-                reason = "RSP kept pace with or beat SPY over the last 20 days, so participation is wide."
-            else:
-                flip_line = "Needs to slip below 0 pts to turn Narrow"
-                reason = "RSP kept pace with or beat SPY over the last 20 days, so participation is wide."
-            st.markdown(f"""
+    # Unadjusted daily closes match ThinkorSwim RSP_SPY_Breadth (ratio and 20/50/200 SMAs).
+    rsp = yf.download("RSP", period="2y", progress=False, auto_adjust=False)
+    spy_breadth = yf.download("SPY", period="2y", progress=False, auto_adjust=False)
+    rsp_c = _yf_series(rsp, "Close")
+    spy_c = _yf_series(spy_breadth, "Close")
+    common = rsp_c.index.intersection(spy_c.index)
+    ratio = (rsp_c.loc[common] / spy_c.loc[common]).dropna()
+    sma50 = ratio.rolling(50).mean()
+    sma200 = ratio.rolling(200).mean()
+    if len(ratio) >= 200 and pd.notna(sma200.iloc[-1]) and pd.notna(sma50.iloc[-1]):
+        ratio_now = float(ratio.iloc[-1])
+        sma50_now = float(sma50.iloc[-1])
+        sma200_now = float(sma200.iloc[-1])
+        spread_pct = (sma50_now / sma200_now - 1) * 100
+        breadth_label = "Broadening" if ratio_now > sma200_now else "Narrowing"
+        beta_label = "Beta: Full" if sma50_now >= sma200_now else "Beta: Cut 25%"
+        detail = f"RSP/SPY {ratio_now:.5f}"
+        if len(ratio) >= 21:
+            chg20 = float((ratio.iloc[-1] / ratio.iloc[-21] - 1) * 100)
+            detail += f" · 20-day {chg20:+.2f}%"
+        st.markdown(f"""
 <div style="font-family:Georgia,serif;border-top:1px solid #c5cdd4;border-bottom:1px solid #c5cdd4;padding:10px 4px;margin:0 0 12px;text-align:center;">
   <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">Market Breadth</div>
   <div style="font-size:20px;font-weight:700;color:#1a1f24;margin-top:2px;">{breadth_label}</div>
-  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">{flip_line}</div>
-  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">{reason}</div>
+  <div style="font-size:13px;color:#1a1f24;margin-top:2px;">50-200 spread: {spread_pct:+.2f}% · {beta_label}</div>
+  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">{detail}</div>
 </div>
 """, unsafe_allow_html=True)
+    else:
+        st.caption("Market breadth: temporarily unavailable.")
 except Exception:
     st.caption("Market breadth: temporarily unavailable.")
 
 try:
-    vix = yf.download("^VIX", period="40d", progress=False, auto_adjust=True)
-    if vix is not None and not vix.empty:
-        # yfinance returns MultiIndex columns; squeeze Close to a Series so float() works.
-        vix_close = vix["Close"].squeeze()
-        if isinstance(vix_close, pd.DataFrame):
-            vix_close = vix_close.iloc[:, 0]
-        vix_close = pd.to_numeric(vix_close, errors="coerce").dropna()
+    vix = yf.download("^VIX", period="40d", progress=False, auto_adjust=False)
+    vix_close = _yf_series(vix, "Close")
+    if len(vix_close) >= 20:
         vix_now = float(vix_close.iloc[-1])
         vix_ma = float(vix_close.rolling(20).mean().iloc[-1])
-        if vix_now < 16:
-            action = "Normal size"
-        elif vix_now < 22:
-            action = "Normal / Selective"
-        elif vix_now < 28:
-            action = "Half size"
-        else:
-            action = "Stand aside"
-        expanding = "Expanding" if vix_now > vix_ma else "Contained"
+        daily_move = vix_now / 16.0
+        trend = "Rising" if vix_now > vix_ma else "Falling"
         st.markdown(f"""
 <div style="font-family:Georgia,serif;border-top:1px solid #c5cdd4;border-bottom:1px solid #c5cdd4;padding:10px 4px;margin:0 0 12px;text-align:center;">
   <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">VIX Regime</div>
-  <div style="font-size:22px;font-weight:700;color:#1a1f24;margin-top:2px;">VIX {vix_now:.1f} · {action}</div>
-  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">20-day avg {vix_ma:.1f} · {expanding}</div>
+  <div style="font-size:22px;font-weight:700;color:#1a1f24;margin-top:2px;">VIX {vix_now:.1f} · ±{daily_move:.2f}% daily move</div>
+  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">20-day avg {vix_ma:.1f} · {trend}</div>
+  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">Moves inside ±{daily_move:.2f}% are mostly noise; moves beyond it are signal.</div>
 </div>
 """, unsafe_allow_html=True)
+    else:
+        st.caption("VIX regime: temporarily unavailable.")
 except Exception:
     st.caption("VIX regime: temporarily unavailable.")
+
+try:
+    qqq = yf.download("QQQ", period="5y", progress=False, auto_adjust=False)
+    qqq_close = _yf_series(qqq, "Close")
+    qqq_high = _yf_series(qqq, "High")
+    if len(qqq_close) and len(qqq_high):
+        qqq_now = float(qqq_close.iloc[-1])
+        peak_high = float(qqq_high.max())
+        pct_off = (qqq_now / peak_high - 1) * 100
+        if pct_off >= -5:
+            throttle = "~0.3%/wk target"
+            throttle_note = "Near highs · wider cushion"
+        elif pct_off <= -20:
+            throttle = "~0.5%+/wk target"
+            throttle_note = "Deep drawdown · lean up"
+        else:
+            throttle = "~0.4%/wk baseline"
+            throttle_note = "Mid-range · standard ladder"
+        sma_line = ""
+        if len(qqq_close) >= 200:
+            qqq_sma200 = float(qqq_close.rolling(200).mean().iloc[-1])
+            vs_sma = "above" if qqq_now >= qqq_sma200 else "below"
+            sma_line = f'<div style="font-size:12px;color:#5e6b75;margin-top:2px;">200-day SMA ${qqq_sma200:,.2f} · close {vs_sma}</div>'
+        st.markdown(f"""
+<div style="font-family:Georgia,serif;border-top:1px solid #c5cdd4;border-bottom:1px solid #c5cdd4;padding:10px 4px;margin:0 0 12px;text-align:center;">
+  <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">Regime Throttle</div>
+  <div style="font-size:20px;font-weight:700;color:#1a1f24;margin-top:2px;">{throttle}</div>
+  <div style="font-size:13px;color:#1a1f24;margin-top:2px;">{throttle_note}</div>
+  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">QQQ ${qqq_now:,.2f} · peak ${peak_high:,.2f} · {pct_off:+.1f}% off high</div>
+  {sma_line}
+</div>
+""", unsafe_allow_html=True)
+    else:
+        st.caption("Regime throttle: temporarily unavailable.")
+except Exception:
+    st.caption("Regime throttle: temporarily unavailable.")
 
 try:
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
@@ -147,11 +211,14 @@ except Exception:
 
 d28 = today + timedelta(days=28)
 d45 = today + timedelta(days=45)
+ladder_friday = _nearest_friday(d28)
+ladder_dte = (ladder_friday - today).days
 st.markdown(f"""
 <div style="font-family:Georgia,serif;border-top:1px solid #c5cdd4;border-bottom:1px solid #c5cdd4;padding:8px 4px;margin:0 0 16px;text-align:center;">
   <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">Target Expirations</div>
-  <div style="font-size:18px;font-weight:700;color:#1a1f24;margin-top:2px;">{d28.strftime('%B %-d')} – {d45.strftime('%B %-d')}</div>
-  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">28–45 DTE window</div>
+  <div style="font-size:18px;font-weight:700;color:#1a1f24;margin-top:2px;">{ladder_friday.strftime('%A, %B %-d')}</div>
+  <div style="font-size:13px;color:#1a1f24;margin-top:2px;">{ladder_dte} DTE · 4-week cash ladder</div>
+  <div style="font-size:12px;color:#5e6b75;margin-top:2px;">28–45 DTE window: {d28.strftime('%B %-d')} – {d45.strftime('%B %-d')}</div>
 </div>
 """, unsafe_allow_html=True)
 
