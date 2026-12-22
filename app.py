@@ -114,6 +114,26 @@ def _weekly_expirations_in_dte_window(today, dte_min=28, dte_max=45):
     return found
 
 
+def _upcoming_weekly_expirations(today, count=12, max_dte=84):
+    """Next weekly expirations from the upcoming Friday through about 84 DTE."""
+    friday = _next_friday_on_or_after(today)
+    found = []
+    while len(found) < count:
+        expiration = _weekly_expiration(friday)
+        dte = (expiration - today).days
+        if dte > max_dte:
+            break
+        if dte > 0:
+            found.append((expiration, dte))
+        friday += timedelta(days=7)
+    return found
+
+
+def _expiration_choice_label(expiration, dte):
+    weeks = dte / 7.0
+    return f"{expiration.strftime('%a, %b %-d')} ({weeks:.1f}w · {dte}d)"
+
+
 def _header_drawing(filename, alt):
     path = Path(__file__).resolve().parent / "static" / filename
     b64 = base64.b64encode(path.read_bytes()).decode("ascii")
@@ -290,6 +310,110 @@ st.markdown(f"""
   <div style="font-size:12px;color:#5e6b75;margin-top:2px;">Weekly expirations (28–45 DTE): {weekly_bits}</div>
 </div>
 """, unsafe_allow_html=True)
+
+st.markdown("""
+<style>
+div[data-testid="stHorizontalBlock"]:has(.weekly-calc-label) {
+  border-top: 1px solid #c5cdd4;
+  border-bottom: 1px solid #c5cdd4;
+  padding: 8px 0 6px;
+  margin: 0 0 4px;
+  align-items: flex-end;
+  flex-wrap: nowrap !important;
+  gap: 0.4rem;
+}
+@media (max-width: 740px) {
+  div[data-testid="stHorizontalBlock"]:has(.weekly-calc-label) {
+    flex-wrap: wrap !important;
+    align-items: stretch;
+  }
+}
+.weekly-calc-label {
+  font-family: Georgia, serif;
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  color: #5e6b75;
+  text-transform: uppercase;
+  margin: 0 0 4px;
+  white-space: nowrap;
+  padding-left: 2px;
+}
+.weekly-calc-value {
+  font-family: Georgia, serif;
+  font-size: 20px;
+  font-weight: 700;
+  color: #1a1f24;
+  line-height: 2.4rem;
+  margin: 0;
+}
+.weekly-calc-caption {
+  font-family: Georgia, serif;
+  font-size: 12px;
+  color: #5e6b75;
+  text-align: center;
+  margin: 0 0 16px;
+}
+</style>
+<div style="font-family:Georgia,serif;text-align:center;margin:2px 0 6px;">
+  <div style="font-size:11px;letter-spacing:1.5px;color:#5e6b75;text-transform:uppercase;">Weekly Return Calculator</div>
+</div>
+""", unsafe_allow_html=True)
+
+upcoming = _upcoming_weekly_expirations(today, count=12, max_dte=84)
+if not upcoming:
+    upcoming = [(ladder_exp, max(ladder_dte, 1))]
+choice_labels = [_expiration_choice_label(exp, dte) for exp, dte in upcoming]
+default_idx = 0
+for i, (exp, _dte) in enumerate(upcoming):
+    if exp == ladder_exp:
+        default_idx = i
+        break
+
+calc_cols = st.columns([1.1, 1.0, 1.5, 0.95, 1.05])
+with calc_cols[0]:
+    st.markdown('<div class="weekly-calc-label">Money Risked ($)</div>', unsafe_allow_html=True)
+    money_risked = st.number_input(
+        "Money Risked ($)", min_value=1.0, value=25000.0, step=500.0,
+        key="calc_money_risked", label_visibility="collapsed",
+    )
+with calc_cols[1]:
+    st.markdown('<div class="weekly-calc-label">Premium ($)</div>', unsafe_allow_html=True)
+    premium = st.number_input(
+        "Premium ($)", min_value=0.0, value=400.0, step=10.0,
+        key="calc_premium", label_visibility="collapsed",
+    )
+with calc_cols[2]:
+    st.markdown('<div class="weekly-calc-label">Expiration</div>', unsafe_allow_html=True)
+    chosen_label = st.selectbox(
+        "Expiration", choice_labels, index=default_idx,
+        key="calc_expiration", label_visibility="collapsed",
+    )
+
+chosen_dte = upcoming[choice_labels.index(chosen_label)][1] if chosen_label in choice_labels else 0
+weeks = chosen_dte / 7.0 if chosen_dte else 0.0
+if money_risked > 0 and chosen_dte > 0:
+    total_pct = premium / money_risked * 100
+    pct_per_week = (premium / money_risked) / (chosen_dte / 7.0) * 100
+    annual_pace = pct_per_week * 52
+    pct_week_txt = f"{pct_per_week:.2f}%"
+    annual_txt = f"{annual_pace:.1f}%"
+    caption = f"Total return {total_pct:.2f}% · {weeks:.2f} weeks ({chosen_dte} DTE)"
+else:
+    pct_week_txt = "—"
+    annual_txt = "—"
+    caption = "Enter money risked and a future weekly expiration to calculate pace."
+
+with calc_cols[3]:
+    st.markdown(
+        f'<div class="weekly-calc-label">% / Week</div><div class="weekly-calc-value">{pct_week_txt}</div>',
+        unsafe_allow_html=True,
+    )
+with calc_cols[4]:
+    st.markdown(
+        f'<div class="weekly-calc-label">Annual Pace (×52)</div><div class="weekly-calc-value">{annual_txt}</div>',
+        unsafe_allow_html=True,
+    )
+st.markdown(f'<div class="weekly-calc-caption">{caption}</div>', unsafe_allow_html=True)
 
 st.markdown("""
 <div style="font-family:Georgia,serif;border-top:2px solid #1a1f24;border-bottom:1px solid #1a1f24;padding:8px 4px;margin:8px 0 12px;text-align:center;">
