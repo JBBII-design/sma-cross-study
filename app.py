@@ -316,11 +316,20 @@ st.markdown("""
 div[data-testid="stHorizontalBlock"]:has(.weekly-calc-label) {
   border-top: 1px solid #c5cdd4;
   border-bottom: 1px solid #c5cdd4;
-  padding: 8px 0 6px;
+  padding: 10px 0 12px;
   margin: 0 0 4px;
-  align-items: flex-end;
+  align-items: flex-start;
   flex-wrap: nowrap !important;
   gap: 0.4rem;
+}
+div[data-testid="stHorizontalBlock"]:has(.weekly-calc-label) [data-testid="stVerticalBlock"] {
+  gap: 0.35rem;
+}
+div[data-testid="stHorizontalBlock"]:has(.weekly-calc-label) [data-testid="stMarkdownContainer"] {
+  margin-bottom: 0 !important;
+}
+div[data-testid="stHorizontalBlock"]:has(.weekly-calc-label) [data-testid="stMarkdownContainer"] p {
+  margin: 0;
 }
 @media (max-width: 740px) {
   div[data-testid="stHorizontalBlock"]:has(.weekly-calc-label) {
@@ -334,7 +343,9 @@ div[data-testid="stHorizontalBlock"]:has(.weekly-calc-label) {
   letter-spacing: 0.4px;
   color: #5e6b75;
   text-transform: uppercase;
-  margin: 0 0 4px;
+  margin: 0;
+  height: 17.6px;
+  line-height: 17.6px;
   white-space: nowrap;
   padding-left: 2px;
 }
@@ -343,8 +354,12 @@ div[data-testid="stHorizontalBlock"]:has(.weekly-calc-label) {
   font-size: 20px;
   font-weight: 700;
   color: #1a1f24;
-  line-height: 2.4rem;
+  height: 40px;
+  line-height: 40px;
   margin: 0;
+  padding-left: 2px;
+  display: flex;
+  align-items: center;
 }
 .weekly-calc-caption {
   font-family: Georgia, serif;
@@ -404,15 +419,11 @@ else:
     caption = "Enter money risked and a future weekly expiration to calculate pace."
 
 with calc_cols[3]:
-    st.markdown(
-        f'<div class="weekly-calc-label">% / Week</div><div class="weekly-calc-value">{pct_week_txt}</div>',
-        unsafe_allow_html=True,
-    )
+    st.markdown('<div class="weekly-calc-label">% / Week</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="weekly-calc-value">{pct_week_txt}</div>', unsafe_allow_html=True)
 with calc_cols[4]:
-    st.markdown(
-        f'<div class="weekly-calc-label">Annual Pace (×52)</div><div class="weekly-calc-value">{annual_txt}</div>',
-        unsafe_allow_html=True,
-    )
+    st.markdown('<div class="weekly-calc-label">Annual Pace (×52)</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="weekly-calc-value">{annual_txt}</div>', unsafe_allow_html=True)
 st.markdown(f'<div class="weekly-calc-caption">{caption}</div>', unsafe_allow_html=True)
 
 st.markdown("""
